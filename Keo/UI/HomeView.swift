@@ -29,7 +29,8 @@ struct HomeView: View {
     /// Pinned folders the index no longer finds on the NAS — same doctrine as the favourites:
     /// said out loud, never purged behind the owner's back.
     @State private var missingPins: [Item] = []
-    @State private var pinStats: [String: FolderStats] = [:]
+    /// The pins' statistics, and the latest moment's: one query for both.
+    @State private var folderStats: [String: FolderStats] = [:]
     @State private var pinCovers: [String: [Item]] = [:]
     @State private var recent: [Item] = []
     /// What has arrived since Keo started watching. Empty while nothing has, and then the
@@ -58,6 +59,9 @@ struct HomeView: View {
     @State private var pickingDay = false
     /// The morning notification: `nil` until the owner has answered the invitation once.
     @State private var mornings: Bool?
+    /// Whether `mornings` has been read yet: until then `nil` means "not known", not "never
+    /// answered", and the invitation would flash in on every launch.
+    @State private var morningsKnown = false
     @State private var stoppingMornings = false
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
@@ -83,17 +87,22 @@ struct HomeView: View {
         return min(max(elapsed / turnEvery, 0), 1)
     }
 
-    /// Width of a row of `count` six-point dots spaced five apart.
-    private static func dotsWidth(_ count: Int) -> CGFloat {
-        CGFloat(count) * 6 + CGFloat(max(0, count - 1)) * 5
-    }
+    /// Height of the screen, for the photograph's share of it.
+    @State private var viewport: CGFloat = 0
+    /// The page runs under the status bar; what it covers, so the headers can clear it.
+    @State private var statusBar: CGFloat = 0
+    /// The mark stands in for a letter of the wordmark, which grows with the text: a mark that
+    /// stayed at 24 pt ended smaller than the « eo » beside it.
+    @ScaledMetric(relativeTo: .largeTitle) private var markHeight: CGFloat = 24
+    /// The round buttons on the photograph. 38 pt drawn, 44 pt to the finger.
+    @ScaledMetric(relativeTo: .body) private var bubble: CGFloat = 38
     @State private var showingIndexing = false
     /// Signing out drops a key that iCloud shares with the owner's other devices, so it is
     /// not a local undoable thing.
     @State private var signingOut = false
     @State private var disk: (total: Int64, free: Int64, seen: Date)?
 
-    /// Position of the selected year, for the dots and the auto-turn. Falls back to the first
+    /// Position of the selected year, for the auto-turn. Falls back to the first
     /// page, which is also what the carousel shows while the selection matches no year.
     private var shownIndex: Int {
         memoriesByYear.firstIndex { $0.year == memoryYear } ?? 0
@@ -101,13 +110,13 @@ struct HomeView: View {
 
     /// The page on screen. Looked up by year, never by a stored index: the list is rebuilt
     /// whenever the index moves, and a stale position would name another year's page.
-    private var shown: (year: Int, items: [Item])? {
+    private var shown: FrontPage.Year? {
         let years = memoriesByYear
         guard !years.isEmpty else { return nil }
         return years[shownIndex]
     }
 
-    private func subtitle(for group: (year: Int, items: [Item])) -> String {
+    private func subtitle(for group: FrontPage.Year) -> String {
         let count = Undoer.count(group.items.count, "élément", "éléments")
         guard let day = group.items.first?.captureDate else { return count }
         return "\(HumanDate.story(day)) · \(count)"
@@ -116,42 +125,60 @@ struct HomeView: View {
     /// The day the card is about, `nil` for today.
     private var shownDay: MonthDay? { dayChoice?.shown() }
 
-    private var memoriesByYear: [(year: Int, items: [Item])] {
+    private var memoriesByYear: [FrontPage.Year] {
         guard let summary else { return [] }
-        let calendar = Calendar.current
-        let source = shownDay == nil ? summary.memories : chosenMemories
-        let grouped = Dictionary(grouping: source) { item in
-            item.captureDate.map { calendar.component(.year, from: $0) } ?? 0
-        }
-        return grouped.filter { $0.key > 0 }
-            .sorted { $0.key > $1.key }
-            .map { (year: $0.key, items: $0.value) }
+        return FrontPage.years(of: shownDay == nil ? summary.memories : chosenMemories)
+    }
+
+    /// What leads the page, read from what is already loaded: the memories come with the
+    /// summary, the latest photos with their shelf. No query of its own.
+    private var lead: FrontPage.Lead {
+        FrontPage.lead(years: memoriesByYear, recent: recent)
+    }
+
+    /// A floor, not a height: six tenths of the screen, so « Épinglés » still peeks out under
+    /// the photograph on arrival. At the largest text sizes the caption needs more, and the
+    /// photograph grows with it rather than covering it.
+    private var heroHeight: CGFloat { max(viewport * 0.6, 400) }
+
+    private var nothingLine: String {
+        shownDay.map { "Rien le \($0.label) dans les années passées" }
+            ?? "Rien ce jour-là dans les années passées"
     }
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 28) {
-                header
-                if let summary, summary.isEmpty {
-                    WelcomeCard(reachable: store.client != nil) {
-                        indexer.start(client: client)
+            VStack(alignment: .leading, spacing: 0) {
+                top
+                LazyVStack(alignment: .leading, spacing: 28) {
+                    if let summary, summary.isEmpty {
+                        WelcomeCard(reachable: store.client != nil) {
+                            indexer.start(client: client)
+                        }
+                    } else {
+                        if summary != nil, morningsKnown, mornings == nil { invitation }
+                        pinned
+                        tidy
+                        latest
+                        arrived
                     }
-                } else {
-                    memories
-                    pinned
-                    latest
-                    arrived
+                    library
+                    // The one screen that asks to be reassured: this is the room you come to to
+                    // see that everything is in its place.
+                    SyncFootnote(reassures: true)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 4)
                 }
-                library
-                // The one screen that asks to be reassured: this is the room you come to to
-                // see that everything is in its place.
-                SyncFootnote(reassures: true)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 4)
+                .padding(.horizontal, 16)
+                .padding(.top, 24)
+                .padding(.bottom, 24)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
+        // The photograph goes up under the status bar, so the page does too, and each of the
+        // two headers puts back the inset itself. Read outside: inside, there is none left.
+        .ignoresSafeArea(edges: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { statusBar = $0 }
         // Drawn in the content rather than as a navigation title: a large title renders on
         // its own line below the bar, so the logo could only ever sit above the word, never
         // beside it.
@@ -160,6 +187,21 @@ struct HomeView: View {
         .toolbarVisibility(.hidden, for: .navigationBar)
         .modifier(PushTargets(client: client, declare: true))
         .sheet(isPresented: $showingIndexing) { IndexingView(client: client) }
+        .sheet(isPresented: $pickingDay) {
+            DayPicker(initial: shownDay ?? MonthDay(Date())) { picked in
+                dayChoice = picked.map { DayChoice(day: $0, madeOn: Date()) }
+            }
+        }
+        .confirmationDialog("Ne plus rappeler « Ce jour-là » chaque matin ?",
+                            isPresented: $stoppingMornings, titleVisibility: .visible) {
+            Button("Ne plus me rappeler") {
+                Task {
+                    await MorningNotifications.disable()
+                    mornings = false
+                }
+            }
+            Button("Annuler", role: .cancel) {}
+        }
         .fullScreenCover(item: $triage) { request in
             TriageView(client: client, request: request)
         }
@@ -180,6 +222,7 @@ struct HomeView: View {
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             mornings = await MorningNotifications.state()
+            morningsKnown = true
         }
         .onChange(of: askedDay, initial: true) { _, asked in
             guard let asked else { return }
@@ -214,49 +257,82 @@ struct HomeView: View {
         stackPath?.wrappedValue.append(source)
     }
 
-    /// The date rides above the name as an eyebrow, in the same treatment « CE JOUR-LÀ » wears
-    /// on the memory card below — so the screen opens on one typographic idea instead of two.
-    ///
-    /// No tile: the icon is already on the phone's home screen, one gesture away, and repeating
-    /// it here is a habit from the web. Dropping it also leaves a single left edge for the eye
-    /// to follow, which the badge-name-date arrangement never had — three objects, three
-    /// alignments, in the least stable shape there is.
+    // MARK: Front page
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(Self.today)
-                .font(.caption2.weight(.semibold))
-                .tracking(1)
-                .textCase(.uppercase)
-                .foregroundStyle(.secondary)
-            // The mark stands in for the K — the mark itself, bays and all, not a simplified
-            // cut of it. The whole word carries the brand tint: the mark is the logo, and a
-            // logo whose letters change colour halfway reads as two objects beside each other
-            // rather than one name. The bays stay knocked through, which on this screen is the
-            // same thing as filling them with the background.
-            //
-            // Sized to Montserrat's cap height (about 0.7 em) and sat on the baseline, so the
-            // three letters share one line.
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                CageMark.Filled(height: 24)
-                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
-                Text("eo").font(.wordmark(size: 34))
-            }
-            .foregroundStyle(.tint)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Keo")
-            .onTapGesture(perform: knock)
-
-            if showingStamp {
-                Text(BuildStamp.text)
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.tertiary)
-                    .transition(.opacity)
+    /// The photograph of the day, edge to edge and up under the status bar, with the date and
+    /// the name laid on it. What makes the screen beautiful is the owner's own photo, not a
+    /// decor: the README's "system skeleton, personal flesh", taken to the top of the page.
+    @ViewBuilder
+    private var top: some View {
+        if summary == nil {
+            // Held open at the photograph's height while the index answers, a few
+            // milliseconds: without it the page would open on the plain header and jump.
+            Color.clear.frame(height: heroHeight)
+        } else if summary?.isEmpty == true {
+            plainTop
+        } else {
+            switch lead {
+            case .memories: hero(moment: nil)
+            case .moment(let moment): hero(moment: moment)
+            case .plain: plainTop
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .trailing) { capacity }
-        .padding(.top, 4)
+    }
+
+    /// Only when there is no photo at all to lead with: a first launch, or a library of
+    /// documents. The header of old, without the ring, which now lives in « Bibliothèque ».
+    private var plainTop: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            topBar(onPhoto: false)
+            if summary?.isEmpty == false {
+                Text(nothingLine)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if shownDay != nil { backToToday(onPhoto: false) }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, statusBar + 4)
+    }
+
+    /// The date rides above the name as an eyebrow, in the same treatment « CE JOUR-LÀ » wears
+    /// lower down — so the screen opens on one typographic idea instead of two.
+    ///
+    /// No tile: the icon is already on the phone's home screen, one gesture away, and repeating
+    /// it here is a habit from the web. The two round buttons are siblings of the photograph,
+    /// not part of it: inside the element that opens the year, VoiceOver would merge them away.
+    private func topBar(onPhoto: Bool) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Self.today)
+                    .font(.caption2.weight(.semibold))
+                    .tracking(1)
+                    .textCase(.uppercase)
+                    .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(0.85))
+                                             : AnyShapeStyle(.secondary))
+                    .fixedSize(horizontal: false, vertical: true)
+                logotype
+                    .foregroundStyle(onPhoto ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
+                if showingStamp {
+                    Text(BuildStamp.text)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(0.75))
+                                                 : AnyShapeStyle(.tertiary))
+                        .transition(.opacity)
+                }
+            }
+            Spacer(minLength: 8)
+            if summary?.isEmpty == false {
+                Button { pickingDay = true } label: {
+                    round("calendar", onPhoto: onPhoto)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(shownDay.map { "Jour affiché : \($0.label)" }
+                                    ?? "Choisir un autre jour")
+                .accessibilityHint("Revoir les souvenirs d'un autre jour de l'année")
+                morningBell(onPhoto: onPhoto)
+            }
+        }
         // Closes on its own: the trapdoor is for the day you wonder which build is in your
         // hand, not a box to untick.
         .task(id: showingStamp) {
@@ -266,6 +342,265 @@ struct HomeView: View {
         }
     }
 
+    /// The mark stands in for the K — the mark itself, bays and all, not a simplified cut of
+    /// it. The whole word wears one colour: a logo whose letters change colour halfway reads
+    /// as two objects beside each other rather than one name.
+    ///
+    /// Sized to Montserrat's cap height (about 0.7 em) and sat on the baseline, so the three
+    /// letters share one line.
+    private var logotype: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            CageMark.Filled(height: markHeight)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+            Text("eo").font(.wordmark(size: 34))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Keo")
+        .onTapGesture(perform: knock)
+    }
+
+    /// Dark glass on the photograph, as the year chips were; a quiet fill on the plain page.
+    private func round(_ symbol: String, onPhoto: Bool) -> some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(onPhoto ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .frame(width: bubble, height: bubble)
+            .background(onPhoto ? AnyShapeStyle(.black.opacity(Theme.Scrim.chip))
+                                : AnyShapeStyle(.quaternary.opacity(0.6)), in: Circle())
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+
+    private func backToToday(onPhoto: Bool) -> some View {
+        Button { dayChoice = nil } label: {
+            Label("Revenir à aujourd'hui", systemImage: "arrow.uturn.backward")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(onPhoto ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(onPhoto ? AnyShapeStyle(.black.opacity(Theme.Scrim.chip))
+                                    : AnyShapeStyle(.quaternary.opacity(0.6)), in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// `moment` is `nil` for « Ce jour-là », and names the folder to lead with on a day
+    /// without memories.
+    private func hero(moment: FrontPage.Moment?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            topBar(onPhoto: true)
+                .accessibilitySortPriority(3)
+            Spacer(minLength: 96)
+            caption(moment: moment)
+            if shownDay != nil {
+                backToToday(onPhoto: true)
+                    .padding(.top, 12)
+                    .accessibilitySortPriority(1)
+            }
+            if moment == nil, memoriesByYear.count > 1 {
+                yearPills
+                    .padding(.top, 14)
+                    .accessibilitySortPriority(1)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, statusBar + 4)
+        .padding(.bottom, 18)
+        .frame(maxWidth: .infinity, minHeight: heroHeight, alignment: .topLeading)
+        .background {
+            ZStack {
+                if let moment {
+                    HeroPhoto(item: moment.cover, client: client)
+                } else {
+                    carousel
+                }
+                // Two veils, one per text block: the date and the status bar at the top, the
+                // caption at the bottom. A very light photo still carries white text.
+                LinearGradient(colors: [.black.opacity(Theme.Scrim.chip), .clear],
+                               startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.35))
+                    .allowsHitTesting(false)
+                LinearGradient(colors: [.black.opacity(Theme.Scrim.caption), .clear],
+                               startPoint: .bottom, endPoint: .center)
+                    .allowsHitTesting(false)
+            }
+            // The text and the buttons above let taps through, so this opens what is on
+            // screen while the carousel keeps its own swipe.
+            .contentShape(Rectangle())
+            .onTapGesture { open(moment) }
+            // One element for the photograph and its caption, separate from the buttons.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(photoLabel(moment))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint(moment == nil ? "Ouvre les photos de cette année" : "Ouvre le dossier")
+            .accessibilityAction { open(moment) }
+            .accessibilitySortPriority(2)
+        }
+        .accessibilityElement(children: .contain)
+        // Restarted by its own id on every change, so a manual swipe or a tapped year gets the
+        // full dwell instead of being cut short by a timer that had kept running underneath.
+        .task(id: memoryYear) {
+            guard moment == nil, memoriesByYear.count > 1, !reduceMotion else { return }
+            turnStarted = Date()
+            try? await Task.sleep(for: .seconds(Self.turnEvery))
+            guard !Task.isCancelled else { return }
+            // Read at wake time, not captured before the sleep: the set of years may
+            // have been rebuilt while the photograph was holding its turn.
+            let years = memoriesByYear
+            guard !years.isEmpty else { return }
+            withAnimation(.easeInOut(duration: 0.5)) {
+                rotation += 1
+                memoryYear = years[(shownIndex + 1) % years.count].year
+            }
+        }
+    }
+
+    private func open(_ moment: FrontPage.Moment?) {
+        if let moment {
+            push(.folder(path: moment.path, title: moment.name))
+        } else {
+            openShownYear()
+        }
+    }
+
+    private func photoLabel(_ moment: FrontPage.Moment?) -> String {
+        if let moment {
+            return "Dernier moment : \(moment.title), \(momentSubtitle(moment)). \(nothingLine)"
+        }
+        guard let shown else { return "Ce jour-là" }
+        let ago = HumanDate.yearsAgo(from: shown.items.first?.captureDate ?? Date())
+        return "\(title(of: shown.year)), \(ago), \(subtitle(for: shown))"
+    }
+
+    /// « Vendredi · 14 éléments ». The count comes with the pins' statistics, and is left out
+    /// rather than guessed while it has not.
+    private func momentSubtitle(_ moment: FrontPage.Moment) -> String {
+        let when = moment.cover.captureDate.map { FrontPage.when($0) }
+        let count = folderStats[moment.path]?.mediaCount.map {
+            Plural.count($0, "élément", "éléments")
+        }
+        return [when, count].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Only the photograph slides. The caption is chrome over the carousel, not a passenger
+    /// in it — riding along, it reads as part of the image and the eye has to re-find it on
+    /// every swipe.
+    private var carousel: some View {
+        TabView(selection: $memoryYear) {
+            // Identified *and* tagged by year, so identity and selection can never disagree
+            // when the set of years changes under the carousel.
+            ForEach(memoriesByYear, id: \.year) { group in
+                Color.clear
+                    .overlay {
+                        if let cover = Self.cover(of: group.items, at: rotation) {
+                            HeroPhoto(item: cover, client: client)
+                        }
+                    }
+                    .clipped()
+                    .ignoresSafeArea()
+                    .tag(group.year)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+    }
+
+    private func caption(moment: FrontPage.Moment?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let moment {
+                eyebrow("DERNIER MOMENT")
+                Text(moment.title)
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(.white)
+                Text(momentSubtitle(moment))
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.85))
+                Text(nothingLine)
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.top, 8)
+            } else if let shown {
+                eyebrow(shownDay.map { "LE \($0.label.uppercased())" } ?? "CE JOUR-LÀ")
+                Text(HumanDate.yearsAgo(from: shown.items.first?.captureDate ?? Date()))
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(.white)
+                Text(subtitle(for: shown))
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .shadow(color: .black.opacity(0.35), radius: 6)
+        .contentTransition(.opacity)
+        .allowsHitTesting(false)
+        // Said by the photograph's own element, which is the one that acts.
+        .accessibilityHidden(true)
+    }
+
+    private func eyebrow(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .tracking(1)
+            .foregroundStyle(.white.opacity(0.8))
+    }
+
+    /// The years, to be touched. The dots they replace could not be: going back to 2016
+    /// took three swipes, or eighteen seconds of waiting. The selection was already the year
+    /// itself (`memoryYear`), not a position, so a chip simply sets it.
+    private var yearPills: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(memoriesByYear, id: \.year) { group in
+                    let on = group.year == shown?.year
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.4)) { memoryYear = group.year }
+                    } label: {
+                        Text(String(group.year))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(on ? Color.black : Color.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(on ? AnyShapeStyle(.white)
+                                           : AnyShapeStyle(.black.opacity(Theme.Scrim.chip)),
+                                        in: Capsule())
+                            // Inside the chip of the year on screen: it is the same piece of
+                            // information — which year, and how long it stays.
+                            .overlay(alignment: .bottom) { if on { turnProgress } }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(group.year))
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityHint("Afficher les souvenirs de cette année")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
+
+    /// Read from the clock rather than animated: an animation that a swipe interrupts has to
+    /// be unwound before it can restart. Twelve frames a second is plenty for a line this
+    /// short, and keeps a permanent timeline on the home screen cheap.
+    @ViewBuilder
+    private var turnProgress: some View {
+        if !reduceMotion {
+            TimelineView(.animation(minimumInterval: 1.0 / 12)) { context in
+                GeometryReader { proxy in
+                    Capsule()
+                        .fill(.black.opacity(0.35))
+                        .frame(width: proxy.size.width
+                               * Self.turnFraction(since: turnStarted, now: context.date))
+                }
+                .frame(height: 2)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 4)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
     /// Ten taps on the logo. The count resets to zero as soon as a tap keeps it waiting:
     /// without that, ten absent-minded presses spread over a week would eventually open the
     /// trapdoor, and a trapdoor that opens by itself is a bug.
@@ -276,56 +611,6 @@ struct HomeView: View {
         guard knocks >= 10 else { return }
         knocks = 0
         withAnimation(.snappy) { showingStamp = true }
-    }
-
-    /// What is left on the NAS, as a ring, level with the word.
-    ///
-    /// Moved up from the « Bibliothèque » block, where it was the last thing on the page: it
-    /// is a permanent state and not a destination, and a state is read at a glance on
-    /// arrival. A ring rather than a bar because it takes the height of a logotype instead
-    /// of the width of the screen, and because a horizontal bar next to a word would read as
-    /// something loading.
-    @ViewBuilder
-    private var capacity: some View {
-        if let disk, disk.total > 0 {
-            let used = Double(disk.total - disk.free) / Double(disk.total)
-            // The ring sits beside the text, not above it: three lines stacked under a ring
-            // would have made a header taller than the logotype, and the word is what must
-            // lead the page.
-            HStack(spacing: 8) {
-                Gauge(value: used) {
-                    EmptyView()
-                } currentValueLabel: {
-                    Text(used.formatted(.percent.precision(.fractionLength(0))))
-                        .font(.caption2.weight(.semibold))
-                        .fontDesign(.rounded)
-                }
-                .gaugeStyle(.accessoryCircularCapacity)
-                .scaleEffect(0.62)
-                .frame(width: 44, height: 44)
-                .tint(nearlyFull ? Theme.warning : Color.accentColor)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text((disk.total - disk.free).formatted(.byteCount(style: .file))
-                       + " sur " + disk.total.formatted(.byteCount(style: .file)))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Text(weightLabel + " lus")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-                .lineLimit(1)
-            }
-            // Colour alone says nothing here: the label carries the whole sentence, and the
-            // figure under the ring carries what really matters — what is left.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Stockage")
-            .accessibilityValue(
-                (disk.total - disk.free).formatted(.byteCount(style: .file)) + " utilisés sur "
-                + disk.total.formatted(.byteCount(style: .file)) + ", dont "
-                + weightLabel + " lus par Keo"
-                + (nearlyFull ? ". Le disque est presque plein." : ""))
-        }
     }
 
     /// Which of a year's photos to show on the `rotation`-th turn.
@@ -355,82 +640,44 @@ struct HomeView: View {
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 
-    // MARK: On this day
+    // MARK: Morning reminder
 
-    @ViewBuilder
-    private var memories: some View {
-        if summary != nil {
-            VStack(alignment: .leading, spacing: 10) {
-                if !memoriesByYear.isEmpty { memoryCard }
-                dayBar
-            }
-        }
-    }
-
-    /// Under the card rather than on it: the card is one big button that opens the year, and
-    /// a control inside it would either steal that tap or be merged away by VoiceOver.
-    /// It also stands on its own when the day is empty — which is precisely the day someone
-    /// needs a way to the day before.
-    private var dayBar: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if memoriesByYear.isEmpty {
-                Text(shownDay.map { "Rien le \($0.label) dans les années passées" }
-                     ?? "Rien ce jour-là dans les années passées")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+    /// Asked once, under the photograph the notification is about: whatever the answer, the
+    /// line gives way to the bell on the photograph, which is where it is changed later.
+    private var invitation: some View {
+        Button(action: startMornings) {
             HStack(spacing: 12) {
-                Button { pickingDay = true } label: {
-                    Label(shownDay?.label ?? "Choisir un autre jour", systemImage: "calendar")
+                Image(systemName: "bell.badge")
+                    .font(.body)
+                    .foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Me le rappeler chaque matin")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Une notification à 9 h les jours où il y a des souvenirs")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-                .accessibilityLabel(shownDay.map { "Jour affiché : \($0.label)" }
-                                    ?? "Choisir un autre jour")
-                .accessibilityHint("Revoir les souvenirs d'un autre jour de l'année")
-                Spacer(minLength: 8)
-                if shownDay != nil {
-                    Button("Revenir à aujourd'hui") { dayChoice = nil }
-                }
-                if let mornings { morningBell(on: mornings) }
+                Spacer(minLength: 0)
             }
-            .font(.subheadline.weight(.medium))
-            // Asked here, by the card the notification is about, and once: whatever the
-            // answer, the line gives way to the bell, which is where it is changed later.
-            if mornings == nil {
-                Button(action: startMornings) {
-                    Label("Me le rappeler chaque matin", systemImage: "bell")
-                }
-                .font(.subheadline)
-                .accessibilityHint("Une notification à 9 h les jours où il y a des souvenirs")
-            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .confirmationDialog("Ne plus rappeler « Ce jour-là » chaque matin ?",
-                            isPresented: $stoppingMornings, titleVisibility: .visible) {
-            Button("Ne plus me rappeler") {
-                Task {
-                    await MorningNotifications.disable()
-                    mornings = false
-                }
-            }
-            Button("Annuler", role: .cancel) {}
-        }
-        .sheet(isPresented: $pickingDay) {
-            DayPicker(initial: shownDay ?? MonthDay(Date())) { picked in
-                dayChoice = picked.map { DayChoice(day: $0, madeOn: Date()) }
-            }
-        }
+        .buttonStyle(.plain)
     }
 
-    private func morningBell(on: Bool) -> some View {
+    private func morningBell(onPhoto: Bool) -> some View {
         Button {
-            if on { stoppingMornings = true } else { startMornings() }
+            if mornings == true { stoppingMornings = true } else { startMornings() }
         } label: {
-            Image(systemName: on ? "bell.fill" : "bell.slash")
+            round(mornings == true ? "bell.fill" : mornings == false ? "bell.slash" : "bell",
+                  onPhoto: onPhoto)
         }
-        .accessibilityLabel(on ? "Rappel du matin activé" : "Rappel du matin désactivé")
-        .accessibilityHint(on ? "Arrêter la notification de 9 h"
-                              : "Recevoir une notification à 9 h les jours où il y a des souvenirs")
+        .buttonStyle(.plain)
+        .accessibilityLabel(mornings == true ? "Rappel du matin activé"
+                            : mornings == false ? "Rappel du matin désactivé" : "Rappel du matin")
+        .accessibilityHint(mornings == true ? "Arrêter la notification de 9 h"
+                           : "Recevoir une notification à 9 h les jours où il y a des souvenirs")
     }
-
     /// A refusal already recorded by iOS cannot be asked again from the app: only Settings
     /// can lift it, so that is where the tap goes.
     private func startMornings() {
@@ -443,126 +690,6 @@ struct HomeView: View {
                 if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                     openURL(url)
                 }
-            }
-        }
-    }
-
-    private var memoryCard: some View {
-        // No header: the card says « CE JOUR-LÀ » itself, over the photo, and a title
-        // above a title is the kind of stacking that makes a screen feel like a form.
-        // Only the photograph slides. The caption and the dots are chrome over the
-        // carousel, not passengers in it — riding along, they read as part of the image
-        // and the eye has to re-find them on every swipe.
-        ZStack(alignment: .bottomLeading) {
-            TabView(selection: $memoryYear) {
-                // Identified *and* tagged by year, so identity and selection can never
-                // disagree when the set of years changes under the carousel.
-                ForEach(memoriesByYear, id: \.year) { group in
-                    Color.clear
-                        .overlay {
-                            if let cover = Self.cover(of: group.items, at: rotation) {
-                                // The card is 4:3; a square thumbnail left bars down
-                                // both sides of every memory.
-                                Thumb(item: cover, client: client, selected: nil,
-                                      lookahead: [], aspect: 4 / 3)
-                            }
-                        }
-                        .clipped()
-                        .tag(group.year)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-
-            LinearGradient(colors: [.black.opacity(Theme.Scrim.caption), .clear],
-                           startPoint: .bottom, endPoint: .center)
-                .allowsHitTesting(false)
-
-            if let shown {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(shownDay.map { "LE \($0.label.uppercased())" } ?? "CE JOUR-LÀ")
-                        .font(.caption2.weight(.semibold))
-                        .tracking(1)
-                        .foregroundStyle(.white.opacity(0.7))
-                    Text(HumanDate.yearsAgo(from: shown.items.first?.captureDate ?? Date()))
-                        .font(.title2.bold())
-                        .foregroundStyle(.white)
-                    Text(subtitle(for: shown))
-                        .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.75))
-                }
-                .padding(16)
-                .contentTransition(.opacity)
-                .allowsHitTesting(false)
-            }
-
-            if memoriesByYear.count > 1 {
-                VStack(spacing: 5) {
-                    HStack(spacing: 5) {
-                        ForEach(memoriesByYear.indices, id: \.self) { index in
-                            Circle()
-                                .fill(.white.opacity(index == shownIndex ? 0.95 : 0.4))
-                                .frame(width: 6, height: 6)
-                        }
-                    }
-                    // Inside the same capsule as the dots, not beside it: it is the same
-                    // piece of information — which year, and how long it stays.
-                    if !reduceMotion {
-                        // Twelve frames a second is plenty for a bar sixty points wide,
-                        // and it keeps a permanent timeline on the home screen cheap.
-                        TimelineView(.animation(minimumInterval: 1.0 / 12)) { context in
-                            let width = Self.dotsWidth(memoriesByYear.count)
-                            Capsule()
-                                .fill(.white.opacity(0.25))
-                                // Exactly as wide as the row of dots. A capsule given
-                                // only a height takes every point it is offered, and
-                                // dragged the whole badge across the card.
-                                .frame(width: width, height: 2)
-                                .overlay(alignment: .leading) {
-                                    Capsule()
-                                        .fill(.white.opacity(0.9))
-                                        .frame(width: width * Self.turnFraction(
-                                            since: turnStarted, now: context.date))
-                                }
-                                .clipShape(Capsule())
-                        }
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(.black.opacity(Theme.Scrim.chip), in: Capsule())
-                .padding(12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .allowsHitTesting(false)
-                .accessibilityLabel("Année \(shownIndex + 1) sur \(memoriesByYear.count)")
-            }
-        }
-        .aspectRatio(4 / 3, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
-        // The overlays let taps through, so this opens the year on screen while the
-        // carousel keeps its own swipe.
-        .contentShape(Rectangle())
-        .onTapGesture { openShownYear() }
-        // An `onTapGesture` is not a button: VoiceOver announced an image and offered
-        // no action, while « Derniers éléments » just below are real buttons. The
-        // neighbouring photo rows already behave this way.
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(shown.map { title(of: $0.year) } ?? "Ce jour-là")
-        .accessibilityAction { openShownYear() }
-        // Restarted by its own id on every change, so a manual swipe gets the full dwell
-        // instead of being cut short by a timer that had kept running underneath.
-        .task(id: memoryYear) {
-            guard memoriesByYear.count > 1, !reduceMotion else { return }
-            turnStarted = Date()
-            try? await Task.sleep(for: .seconds(Self.turnEvery))
-            guard !Task.isCancelled else { return }
-            // Read at wake time, not captured before the sleep: the set of years may
-            // have been rebuilt while the card was holding its turn.
-            let years = memoriesByYear
-            guard !years.isEmpty else { return }
-            withAnimation(.easeInOut(duration: 0.5)) {
-                rotation += 1
-                memoryYear = years[(shownIndex + 1) % years.count].year
             }
         }
     }
@@ -586,7 +713,7 @@ struct HomeView: View {
                         HStack(alignment: .top, spacing: 12) {
                             ForEach(pins) { folder in
                                 NavigationLink(value: BrowserSource.folder(folder)) {
-                                    FolderCard(folder: folder, stats: pinStats[folder.path],
+                                    FolderCard(folder: folder, stats: folderStats[folder.path],
                                                covers: pinCovers[folder.path] ?? [],
                                                client: client, width: 150)
                                 }
@@ -758,8 +885,59 @@ struct HomeView: View {
         }
     }
 
+    // MARK: Tidy
+
+    /// The gestures of the week, just under the pins. They used to sit at the bottom of the
+    /// page, in « Bibliothèque », among settings touched once a month: « Trier » was 1300 pt
+    /// down, nearly the whole page away.
+    @ViewBuilder
+    private var tidy: some View {
+        if summary?.isEmpty == false {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Ranger").font(.title3.bold())
+                VStack(spacing: 0) {
+                    // A cover, like the viewer: nothing is pushed, so no destination is declared.
+                    Button {
+                        triage = TriageRequest(title: "Toutes les photos", scope: .library)
+                    } label: {
+                        LibraryRow(icon: "rectangle.stack", title: "Trier",
+                                   detail: "Photo par photo")
+                    }
+                    .buttonStyle(.plain)
+                    Divider().padding(.leading, 52)
+                    // Between the two: the same gesture as sorting, and it fills the same pile.
+                    Button {
+                        duel = DuelRequest(title: "Photos similaires", scope: .library)
+                    } label: {
+                        LibraryRow(icon: "rectangle.on.rectangle",
+                                   title: "Comparer les photos similaires",
+                                   detail: similar ?? "…")
+                    }
+                    .buttonStyle(.plain)
+                    if pile.count > 0 {
+                        Divider().padding(.leading, 52)
+                        // Pushed through the stack's path, like every grid: the destination is
+                        // declared once, at the root (`PushTargets`).
+                        Button { push(.discards) } label: {
+                            LibraryRow(icon: "trash", title: "À supprimer",
+                                       detail: DiscardPile.summary(count: pile.count,
+                                                                   bytes: pile.bytes))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .background(.quaternary.opacity(0.4),
+                            in: RoundedRectangle(cornerRadius: Theme.Radius.panel,
+                                                 style: .continuous))
+            }
+        }
+    }
+
     // MARK: Library
 
+    /// Every row is plain. A link and a menu tint their label, and `.primary` inside them
+    /// resolves to the accent: « Vérifié il y a 2 h » stood at 1.37:1 on the card, beside
+    /// rows in the text colour. The glyphs keep the accent on their own.
     private var library: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Bibliothèque").font(.title3.bold())
@@ -773,38 +951,17 @@ struct HomeView: View {
                     LibraryRow(icon: "square.stack.3d.up", title: "Indexation",
                                detail: indexing.text, warning: indexing.warning)
                 }
+                .buttonStyle(.plain)
                 Divider().padding(.leading, 52)
                 NavigationLink {
                     StatsView(client: client, standalone: false)
                 } label: {
                     LibraryRow(icon: "chart.bar", title: "Statistiques", detail: nil)
                 }
-                Divider().padding(.leading, 52)
-                // A cover, like the viewer: nothing is pushed, so no destination is declared.
-                Button {
-                    triage = TriageRequest(title: "Toutes les photos", scope: .library)
-                } label: {
-                    LibraryRow(icon: "rectangle.stack", title: "Trier",
-                               detail: "Photo par photo")
-                }
                 .buttonStyle(.plain)
                 Divider().padding(.leading, 52)
-                Button {
-                    duel = DuelRequest(title: "Photos similaires", scope: .library)
-                } label: {
-                    LibraryRow(icon: "rectangle.on.rectangle", title: "Comparer les photos similaires",
-                               detail: similar ?? "…")
-                }
-                .buttonStyle(.plain)
-                Divider().padding(.leading, 52)
-                if pile.count > 0 {
-                    // Pushed through the stack's path, like every grid: the destination is
-                    // declared once, at the root (`PushTargets`).
-                    Button { push(.discards) } label: {
-                        LibraryRow(icon: "trash", title: "À supprimer",
-                                   detail: DiscardPile.summary(count: pile.count, bytes: pile.bytes))
-                    }
-                    .buttonStyle(.plain)
+                if let storage = storageRow {
+                    storage
                     Divider().padding(.leading, 52)
                 }
                 Menu {
@@ -814,17 +971,39 @@ struct HomeView: View {
                     LibraryRow(icon: "externaldrive.connected.to.line.below",
                                title: "Freebox", detail: boxName, chevron: false)
                 }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
             }
             .background(.quaternary.opacity(0.4),
                         in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
         }
     }
 
-    /// The gauge needs a capacity, and the capacity lives on the box. Keo is LAN-only, so
-    /// fetching it on sight would leave the bar blank every time the owner is out — which is
+    /// What is left on the NAS, as a ring. It sat beside the logotype, where it took the best
+    /// place on the page for a state that barely moves in a week, and at the largest text
+    /// sizes ran over the date. With the photograph at the top, it joins the machinery.
+    private var storageRow: AnyView? {
+        guard let disk, disk.total > 0 else { return nil }
+        let used = Double(disk.total - disk.free) / Double(disk.total)
+        let usedText = (disk.total - disk.free).formatted(.byteCount(style: .file))
+        let totalText = disk.total.formatted(.byteCount(style: .file))
+        return AnyView(
+            LibraryRow(icon: "", title: "Stockage", detail: usedText + " sur " + totalText,
+                       warning: nearlyFull, chevron: false, ring: used)
+                // Colour alone says nothing here: the value carries the whole sentence.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Stockage")
+                .accessibilityValue(usedText + " utilisés sur " + totalText + ", dont "
+                                    + weightLabel + " lus par Keo"
+                                    + (nearlyFull ? ". Le disque est presque plein." : ""))
+        )
+    }
+
+    /// The ring needs a capacity, and the capacity lives on the box. Keo is LAN-only, so
+    /// fetching it on sight would leave the ring blank every time the owner is out — which is
     /// most of the day. It is therefore read when the phone is home and remembered: the box
     /// does not sleep, the phone leaves.
-    /// Under a tenth left. Below this the gauge and its glyph both change.
+    /// Under a tenth left. Below this the ring and its figure both change.
     private var nearlyFull: Bool {
         guard let disk, disk.total > 0 else { return false }
         return Double(disk.free) / Double(disk.total) < 0.1
@@ -881,6 +1060,12 @@ struct HomeView: View {
     }
 
     private func load() async {
+        // Photos, not media: the shelf is called « Dernières photos », and a video under
+        // that title is content that does not match its billing. Read before the summary:
+        // on a day without memories they choose the front page, and arriving after it they
+        // made the page open on the plain header and jump.
+        recent = (try? await IndexStore.shared.recentMedia(under: FreeboxClient.rootPath,
+                                                           limit: 12, kinds: [.image])) ?? []
         summary = try? await IndexStore.shared.homeSummary()
         await loadShownDay()
         // The shelf shows what the index can still vouch for; a pinned folder it no longer
@@ -891,12 +1076,14 @@ struct HomeView: View {
         pins = verdict?.present ?? shortcuts
         missingPins = verdict?.missing ?? []
         let paths = pins.map(\.path)
-        pinStats = (try? await IndexStore.shared.stats(for: paths)) ?? [:]
+        // The latest moment's folder rides along: its count is said on the front page, and
+        // whether it leads today or not depends on a day the owner may change at any time.
+        var counted = paths
+        if case .moment(let moment) = FrontPage.lead(years: [], recent: recent) {
+            counted.append(moment.path)
+        }
+        folderStats = (try? await IndexStore.shared.stats(for: counted)) ?? [:]
         pinCovers = (try? await IndexStore.shared.covers(for: paths, limit: 3)) ?? [:]
-        // Photos, not media: the shelf is called « Dernières photos », and a video under
-        // that title is content that does not match its billing.
-        recent = (try? await IndexStore.shared.recentMedia(under: FreeboxClient.rootPath,
-                                                           limit: 12, kinds: [.image])) ?? []
         // One more than the five shown: that is what says whether there is more, without a
         // second query just to count.
         arrivals = (try? await IndexStore.shared.recentlyAdded(under: FreeboxClient.rootPath,
@@ -927,20 +1114,31 @@ private struct LibraryRow: View {
     var detail: String?
     var warning = false
     var chevron = true
+    /// The storage row draws how full the disk is where the others have a glyph.
+    var ring: Double?
+
+    /// Grows with the text: at 28 pt fixed, the glyph outgrew its frame and ran into the title.
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 28
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.body)
-                .foregroundStyle(.tint)
-                .frame(width: 28)
-            Text(title).foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            if let detail {
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(warning ? AnyShapeStyle(Theme.warning) : AnyShapeStyle(.secondary))
-                    .lineLimit(1)
+            leading
+                .frame(width: iconWidth)
+            // The detail goes under the title whenever the two do not fit on one line. Side
+            // by side they fought for it and both lost: « Indexa-tion » hyphenated, the detail
+            // cut to « Vérifié il y… », and « Comparer les photos similaires » leaves no room
+            // for its count even at the default size.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    Text(title).foregroundStyle(.primary).fixedSize()
+                    Spacer(minLength: 8)
+                    detailText.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(.primary)
+                    detailText
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if chevron {
                 Image(systemName: "chevron.right")
@@ -949,11 +1147,80 @@ private struct LibraryRow: View {
             }
         }
         .padding(.horizontal, 16)
+        .padding(.vertical, 8)
         .frame(minHeight: 50)
         .contentShape(Rectangle())
     }
+
+    @ViewBuilder
+    private var detailText: some View {
+        if let detail {
+            Text(detail)
+                .font(.subheadline)
+                .foregroundStyle(warning ? AnyShapeStyle(Theme.warning) : AnyShapeStyle(.secondary))
+        }
+    }
+
+    @ViewBuilder
+    private var leading: some View {
+        if let ring {
+            ZStack {
+                Circle().stroke(.quaternary, lineWidth: 3)
+                Circle()
+                    .trim(from: 0, to: ring)
+                    .stroke(warning ? Theme.warning : Color.accentColor,
+                            style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .padding(4)
+        } else {
+            Image(systemName: icon)
+                .font(.body)
+                .foregroundStyle(.tint)
+        }
+    }
 }
 
+/// A photograph the width of the screen. The grid's thumbnail comes first — usually already
+/// on disk, so the page never opens on an empty rectangle — and a sharper one replaces it:
+/// 400 px stretched over 1260 is visibly soft. Without the box the first one simply stays.
+private struct HeroPhoto: View {
+    let item: Item
+    let client: FreeboxClient
+
+    /// Long side, in pixels: a landscape photo filling a portrait frame of 420 × 530 pt at 3x.
+    private static let side: CGFloat = 1600
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        Rectangle()
+            .fill(.quaternary)
+            .overlay {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .transition(.opacity)
+                } else {
+                    CageMark.Filled(height: 30)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .clipped()
+            .accessibilityHidden(true)
+            .task(id: item.path) {
+                if let quick = await ThumbnailPipeline.shared.thumbnail(for: item, client: client) {
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.easeOut(duration: 0.18)) { image = quick }
+                }
+                guard let sharp = await ThumbnailPipeline.shared.thumbnail(
+                    for: item, client: client, maxPixel: Self.side),
+                      !Task.isCancelled else { return }
+                image = sharp
+            }
+    }
+}
 /// The first launch, when the app has nothing of the owner's to show. One of the three places
 /// the mark is allowed — never on a screen that has photos on it, where the photos win.
 private struct WelcomeCard: View {

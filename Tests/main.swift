@@ -245,6 +245,7 @@ checkPrefetchWindow()
 checkDeepLinks()
 checkBreadcrumb()
 checkClimb()
+checkFrontPage()
 checkHumanDates()
 checkFilenameDates()
 
