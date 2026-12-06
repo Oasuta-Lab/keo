@@ -289,9 +289,9 @@ when the day is empty, which is precisely when someone needs a way to the day be
   December is not a Christmas memory.
 - **A catch-up, not a new default.** The choice lives in the view's state and remembers the
   day it was made (`DayChoice`): relaunching, or the calendar moving on, opens on today again.
-- **Nothing pushed differently.** The card still pushes `.results`, titled « 25 décembre
-  2019 » instead of « Ce jour-là en 2019 », and the wheels are a sheet: no destination is
-  declared outside `PushTargets`. Statistics and the widget stay on today.
+- **Nothing pushed differently.** The card pushes the same screen as today's, titled
+  « 25 décembre 2019 » instead of « Ce jour-là en 2019 », and the wheels are a sheet: no
+  destination is declared outside `PushTargets`. Statistics and the widget stay on today.
 
 To check by hand, on the device:
 
@@ -312,6 +312,61 @@ To check by hand, on the device:
    the app open past midnight, then pull to refresh: back on today.
 9. VoiceOver: the line reads « Choisir un autre jour » or « Jour affiché : … », the wheels
    are adjustable, the card still announces « 25 décembre 2019 » as a button.
+
+### One day, year by year
+
+The card opens one year of the day. The owner wanted to go from one year to the next without
+coming back to Home, and to see the day in its own order: « Ce jour-là en 2019 » is a day to
+live again, not a library to search, so it reads from the morning to the evening.
+
+- **Its own source, `.memories(MemoryDay)`**: the day, whether it was chosen, the year to
+  land on. `PushTargets` hands it to `MemoryDayView`, which keeps the year in its state and
+  shows an ordinary `BrowserView` of that year's results, rebuilt per year (`.id(year)`)
+  so the scroll and the selection stay with the year they belong to. Changing year changes
+  the content in place: the stack stays one level deep, Back always lands on Home, and no
+  destination is declared anywhere new.
+- **Chips, not a swipe.** The years sit in a row under the title, the same chips as on the
+  photograph, drawn for a plain page. A horizontal swipe was the other candidate (Calendar's
+  day view does it), but since iOS 26 a swipe to the right from anywhere on the content is
+  Back: « the year before » and « Home » would share one gesture. VoiceOver reads the row as
+  one adjustable element: « Année, 2019 », swipe up for the year after, down for the one
+  before.
+- **Oldest first, morning first.** The chips run oldest to newest, left to right, as time
+  went; Home's chips stay newest first, since they lead with the latest memory. A year's
+  photos sort by capture date ascending, the name breaking ties within a burst, through
+  `fixedOrder: .oldest` on this one grid: the owner's sort for every other grid, results
+  included, is untouched, and the order picker is not offered here. The modification date
+  plays no part.
+- **The whole day, uncapped.** Home's card keeps the 120 newest memories, which cuts the
+  oldest year it reaches at the bottom of the list; read from the morning, that year would
+  start at noon. The screen asks the index for the whole day and can offer years the card
+  never reached.
+- **Logic outside SwiftUI** (`DayPages`, `Keo/UI/`): years, the year after and before, the
+  landing year when the one asked for has left the index (the closest, the older on a tie),
+  and the order of a year. Checked in `Tests/yearbyyear.swift`, on the real SQLite.
+
+To check by hand, on the device:
+
+1. Home on a day with memories over several years: a tap on the photo opens « Ce jour-là en
+   <année> », the chips under the title show every year of the day, oldest on the left, the
+   one opened selected and scrolled into view.
+2. The grid starts with the first photo of the morning and ends with the last of the evening;
+   a burst stays in its order. Same check on a year with photos copied to the NAS on another
+   day than they were taken.
+3. A chip: the title becomes that year, the grid shows its photos from the top, the chip row
+   follows. Back: Home, in one step, whatever the number of years visited.
+4. Open a photo, page through it, close it, change year, open another: the viewer pages
+   through the year on screen only.
+5. The menu … offers Regrouper, Trier ces photos and Comparer, but no sort order; another
+   folder, a search, the favourites keep the order chosen before.
+6. A day chosen with the calendar (25 décembre): the screen reads « 25 décembre 2019 », the
+   chips change it to « 25 décembre 2015 ».
+7. A day with only one year: no chip row.
+8. A very busy day (more than 120 photos in a recent year): the oldest years are there, and
+   each starts in the morning.
+9. VoiceOver: the chip row is one element, « Année, 2019, ajustable »; swiping up and down
+   changes the year and the title.
+10. Largest text size: the chips grow and the row scrolls sideways.
 
 ### A reminder in the morning
 
