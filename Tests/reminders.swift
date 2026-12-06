@@ -38,8 +38,8 @@ func checkMorningReminders() async throws {
                                    calendar: paris)!
     assert(one.title == "Il y a 3 ans, ce jour-là…" && one.body == "12 photos du 7 décembre 2023 à revoir.",
            "une année : combien de temps, et quoi — \(one.title) / \(one.body)")
-    assert(one.fire == DateComponents(year: 2026, month: 12, day: 7, hour: 9, minute: 0)
-           && one.fire.timeZone == nil,
+    assert([one.fire.year, one.fire.month, one.fire.day, one.fire.hour, one.fire.minute]
+            == [2026, 12, 7, 9, 0] && one.fire.timeZone == nil,
            "9 h à l'heure du téléphone, où qu'il soit — \(one.fire)")
     assert(one.id == "keo.ce-jour-la.2026-12-07" && one.id.hasPrefix(MorningPlan.prefix),
            "un identifiant par matin, qui remplace au lieu d'empiler — \(one.id)")
@@ -71,6 +71,18 @@ func checkMorningReminders() async throws {
                                      calendar: paris)!
     assert(first.body == "2 photos du 1er janvier 2020 à revoir." && first.title == "Il y a 7 ans, ce jour-là…",
            "le 1er janvier, et les ans comptés depuis l'année du matin — \(first.body)")
+
+    // A phone set to the Buddhist calendar: the years said stay Gregorian, like SQLite's,
+    // and the trigger speaks the phone's calendar, the one iOS matches it against.
+    var buddhist = Calendar(identifier: .buddhist)
+    buddhist.timeZone = paris.timeZone
+    let thai = MorningPlan.reminder(on: morning, years: [YearTally(year: 2023, photos: 12, videos: 0)],
+                                    calendar: buddhist)!
+    assert(thai.title == one.title && thai.body == one.body && thai.id == one.id,
+           "calendrier bouddhiste : toujours il y a 3 ans, en 2023 — \(thai.title) / \(thai.body)")
+    assert(buddhist.nextDate(after: morning, matching: thai.fire, matchingPolicy: .strict)
+            == at(2026, 12, 7, 9),
+           "calendrier bouddhiste : le déclencheur tombe le 7 décembre 2026 à 9 h — \(thai.fire)")
 
     // --- where a tap lands ------------------------------------------------------------------
     for day in [MonthDay(month: 12, day: 7)!, MonthDay(month: 2, day: 29)!, MonthDay(month: 1, day: 1)!] {
@@ -131,6 +143,22 @@ func checkMorningReminders() async throws {
     assert(saidOn8.title == "Il y a 3 et 7 ans, ce jour-là…"
            && saidOn8.body == "3 photos et 1 vidéo de 2019 et 2023 à revoir.",
            "le matin du 8 décembre, depuis l'index — \(saidOn8.title) / \(saidOn8.body)")
+
+    // A heavy day: the morning counts what the card holds, its most recent 120, so
+    // every year it announces is one the card can open.
+    let heavy = (0..<IndexStore.cardLimit).map { (media(String(format: "fete%03d.jpg", $0)), local(2024, 6, 21, 10)) }
+    try await store.commit(heavy + [(media("fete2010.jpg"), local(2010, 6, 21))],
+                           in: "/Photos", generation: generation)
+    let solstice = MonthDay(month: 6, day: 21)!
+    let june = Calendar.current.startOfDay(for: local(2027, 6, 21))
+    let heavyYears = try await store.memoryYears(on: solstice, before: june)
+    let cardYears = Set(try await store.memories(on: solstice, before: june).compactMap {
+        $0.captureDate.map { Calendar.current.component(.year, from: $0) }
+    })
+    assert(heavyYears.map(\.year) == [2024] && heavyYears[0].photos == IndexStore.cardLimit
+           && cardYears == [2024],
+           "au-delà de \(IndexStore.cardLimit), la notification s'arrête où la carte s'arrête — "
+           + "\(heavyYears.map { "\($0.year):\($0.total)" }), \(cardYears)")
 
     // A week planned from the evening of the 6th: only the mornings with something ring.
     var ringing: [String] = []

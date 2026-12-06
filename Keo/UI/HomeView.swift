@@ -173,6 +173,9 @@ struct HomeView: View {
             guard let asked else { return }
             dayChoice = DayChoice(day: asked, madeOn: Date())
             askedDay = nil
+            // A choice of today shows the summary's memories, and Home left open overnight
+            // still holds yesterday's.
+            Task { await load() }
         }
         .onChange(of: dayChoice) { _, _ in
             chosenMemories = []

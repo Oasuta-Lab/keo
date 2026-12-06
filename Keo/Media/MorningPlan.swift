@@ -45,16 +45,23 @@ enum MorningPlan {
                          calendar: Calendar = .current) -> MorningReminder? {
         let found = years.filter { $0.total > 0 }.sorted { $0.year > $1.year }
         guard !found.isEmpty else { return nil }
-        let parts = calendar.dateComponents([.year, .month, .day], from: morning)
-        guard let year = parts.year, let month = parts.month, let dayNumber = parts.day else {
+        // Two calendars on purpose: the years come from SQLite's `strftime('%Y')`, which is
+        // Gregorian, while the trigger is matched against the phone's own calendar.
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let said = gregorian.dateComponents([.year, .month, .day], from: morning)
+        let local = calendar.dateComponents([.era, .year, .month, .day], from: morning)
+        guard let year = said.year, let month = said.month, let dayNumber = said.day else {
             return nil
         }
         let day = MonthDay(morning, timeZone: calendar.timeZone)
         let text = words(year: year, day: day, found: found)
+        var fire = local
+        fire.hour = hour
+        fire.minute = 0
         return MorningReminder(
             id: prefix + String(format: "%04d-%02d-%02d", year, month, dayNumber),
-            fire: DateComponents(year: year, month: month, day: dayNumber,
-                                 hour: hour, minute: 0),
+            fire: fire,
             day: day, title: text.title, body: text.body, link: link(day))
     }
 

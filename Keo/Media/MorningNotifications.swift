@@ -81,6 +81,12 @@ enum MorningNotifications {
             } catch {
                 trace("morning add failed \(reminder.id): \(error)")
             }
+            // And after: `disable()` may have cleared between the check and the add, and
+            // its snapshot of pending requests did not hold this one yet.
+            guard choice == true else {
+                center.removePendingNotificationRequests(withIdentifiers: [reminder.id])
+                return
+            }
         }
         trace("morning planned=\(planned)")
     }
