@@ -337,6 +337,8 @@ struct TriageRecap: View {
     let reachable: Bool
     let pileKeys: Set<DiscardKey>
     let pileTotals: (count: Int, bytes: Int64)
+    /// The duel of copies hands videos here: the words follow.
+    var videos = false
     let undo: () -> Void
     let resume: () -> Void
     let rescue: (Item) -> Void
@@ -366,8 +368,11 @@ struct TriageRecap: View {
                         Text(preamble).font(.footnote).foregroundStyle(.secondary)
                     }
                     if !rescuable.isEmpty {
-                        Text("Touche une photo pour la repêcher : elle sort de la pile et "
-                           + "ne sera plus proposée.")
+                        Text(videos
+                             ? "Touche une vidéo pour la repêcher : elle sort de la pile et ne "
+                               + "sera plus proposée."
+                             : "Touche une photo pour la repêcher : elle sort de la pile et "
+                               + "ne sera plus proposée.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 2)],
@@ -382,7 +387,8 @@ struct TriageRecap: View {
                             }
                         }
                     } else if !discarded.isEmpty {
-                        Text("Les photos écartées ne sont plus dans la pile.")
+                        Text(videos ? "Les vidéos écartées ne sont plus dans la pile."
+                                    : "Les photos écartées ne sont plus dans la pile.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }

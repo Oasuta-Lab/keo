@@ -117,6 +117,7 @@ actor IndexStore {
         readIdentitiesAfterRuleChange()
         retryDatelessVideos()
         repairKinds()
+        adoptLegacyKept()
         migrateFromJSON(in: folder)
         // Last, deliberately: the JSON migration above re-inserts paths recorded by a build
         // that had no exclusion rule at all, so the cleanup has to run after it.
@@ -189,9 +190,19 @@ actor IndexStore {
       PRIMARY KEY (path, size)
     ) WITHOUT ROWID;
 
-    -- What a sort has kept, so it is never proposed again. Keyed on the name and the size, not
-    -- the path: a copy in another album, or a file moved by hand, has been looked at already.
-    -- Local like the pile, and out of reach of a rebuild of the index.
+    -- What a sort or a duel has kept, so it is never proposed again. Keyed on the path and the
+    -- size, like the pile: two copies of one file share a name and a size, and keeping one is
+    -- precisely not keeping the other. A file the index sees move takes its row along
+    -- (`repath`). Local like the pile, and out of reach of a rebuild of the index.
+    CREATE TABLE IF NOT EXISTS kept_file (
+      path  TEXT    NOT NULL,
+      size  INTEGER NOT NULL,
+      added REAL    NOT NULL,
+      PRIMARY KEY (path, size)
+    ) WITHOUT ROWID;
+
+    -- The first spelling, on the name and the size: a copy kept in one folder counted as kept
+    -- in every other. Only read to carry its rows over to `kept_file` (`adoptLegacyKept`).
     CREATE TABLE IF NOT EXISTS kept (
       name  TEXT    NOT NULL,
       size  INTEGER NOT NULL,
@@ -1294,12 +1305,12 @@ actor IndexStore {
         do {
             var statement: OpaquePointer?
             defer { sqlite3_finalize(statement) }
-            try prepare("INSERT OR IGNORE INTO kept (name, size, added) VALUES (?, ?, ?)",
+            try prepare("INSERT OR IGNORE INTO kept_file (path, size, added) VALUES (?, ?, ?)",
                         into: &statement)
             let now = Date().timeIntervalSince1970
             for item in chosen {
                 sqlite3_reset(statement)
-                bind(statement, 1, item.name)
+                bind(statement, 1, item.path)
                 sqlite3_bind_int64(statement, 2, item.size)
                 sqlite3_bind_double(statement, 3, now)
                 guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.write(message) }
@@ -1320,10 +1331,10 @@ actor IndexStore {
         do {
             var statement: OpaquePointer?
             defer { sqlite3_finalize(statement) }
-            try prepare("DELETE FROM kept WHERE name = ? AND size = ?", into: &statement)
+            try prepare("DELETE FROM kept_file WHERE path = ? AND size = ?", into: &statement)
             for item in items {
                 sqlite3_reset(statement)
-                bind(statement, 1, item.name)
+                bind(statement, 1, item.path)
                 sqlite3_bind_int64(statement, 2, item.size)
                 guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.write(message) }
             }
@@ -1339,16 +1350,42 @@ actor IndexStore {
         try open()
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
-        try prepare("SELECT name, size FROM kept", into: &statement)
+        try prepare("SELECT path, size FROM kept_file", into: &statement)
         var keys: Set<KeptKey> = []
         while sqlite3_step(statement) == SQLITE_ROW {
             guard let raw = sqlite3_column_text(statement, 0) else { continue }
-            keys.insert(KeptKey(name: String(cString: raw), size: sqlite3_column_int64(statement, 1)))
+            keys.insert(KeptKey(path: String(cString: raw), size: sqlite3_column_int64(statement, 1)))
         }
         return keys
     }
 
-    /// Every file of the folder sharing this still's stem, as the index knows them.
+    /// Carries the rows of the old `kept` table over to `kept_file`, one row per file the
+    /// index knows under that name and size. A name shared by several copies gives each its
+    /// row: the old table cannot say which one the owner looked at, and re-asking a question
+    /// already answered is worse than leaving those few copies as they were. A row matching no
+    /// file yet stays behind and is tried again at the next opening — an index being rebuilt
+    /// must not swallow what was sorted.
+    private func adoptLegacyKept() {
+        guard (try? scalar("SELECT count(*) FROM kept")) ?? 0 > 0 else { return }
+        do {
+            try exec("BEGIN IMMEDIATE")
+            try exec("""
+                INSERT OR IGNORE INTO kept_file (path, size, added)
+                SELECT d.path || '/' || fi.name, k.size, k.added
+                FROM kept k JOIN file fi ON fi.name = k.name AND fi.size = k.size
+                JOIN folder d ON d.id = fi.folder_id
+                """)
+            try exec("""
+                DELETE FROM kept WHERE EXISTS (
+                    SELECT 1 FROM file fi WHERE fi.name = kept.name AND fi.size = kept.size)
+                """)
+            try exec("COMMIT")
+        } catch {
+            try? exec("ROLLBACK")
+        }
+    }
+
+    /// Every file of the folder sharing this file's stem, as the index knows them.
     private func namesakes(of still: Item, in folder: String) throws -> [Item] {
         guard let id = try folderID(folder, create: false) else { return [] }
         var statement: OpaquePointer?
@@ -2610,7 +2647,7 @@ actor IndexStore {
     private func repath(from old: Item, to new: Item) throws {
         try exec("BEGIN IMMEDIATE")
         do {
-            for table in ["favourite", "collection_item", "discard"] {
+            for table in ["favourite", "collection_item", "discard", "kept_file"] {
                 var statement: OpaquePointer?
                 defer { sqlite3_finalize(statement) }
                 try prepare("UPDATE OR IGNORE \(table) SET path = ? WHERE path = ? AND size = ?",
@@ -3703,6 +3740,39 @@ actor IndexStore {
         return DuplicateTotals(groups: Int(sqlite3_column_int64(statement, 0)),
                                extraFiles: Int(sqlite3_column_int64(statement, 1)),
                                recoverableBytes: sqlite3_column_int64(statement, 2))
+    }
+
+    /// Every video whose name and size another video shares, outside the pile, with the files
+    /// of its folder that share its stem — what `Copies` needs to leave a Live half out. Read
+    /// with the identifiers, since `DiscardPile.companion` decides on them.
+    func duplicateVideos() throws -> [(video: Item, namesakes: [Item])] {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        let video = Item.Kind.video.code
+        try prepare("""
+            SELECT d.path, fi.name, fi.size, fi.capture, fi.cid
+            FROM file fi JOIN folder d ON d.id = fi.folder_id
+            WHERE fi.kind = \(video) AND \(Self.kept())
+              AND EXISTS (SELECT 1 FROM file o WHERE o.name = fi.name AND o.size = fi.size
+                            AND o.kind = \(video) AND o.folder_id <> fi.folder_id
+                            AND \(Self.keptByID("o")))
+            ORDER BY fi.name, fi.size, d.path
+            """, into: &statement)
+        var videos: [(folder: String, item: Item)] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let parent = sqlite3_column_text(statement, 0),
+                  let raw = sqlite3_column_text(statement, 1) else { continue }
+            let folder = String(cString: parent), name = String(cString: raw)
+            var item = Item(path: (folder as NSString).appendingPathComponent(name), name: name,
+                            isDirectory: false, size: sqlite3_column_int64(statement, 2),
+                            modified: nil, mimeType: Item.Kind.video.mimeHint,
+                            captureDate: sqlite3_column_type(statement, 3) == SQLITE_NULL
+                                ? nil : Date(timeIntervalSince1970: sqlite3_column_double(statement, 3)))
+            if let cid = sqlite3_column_text(statement, 4) { item.contentID = String(cString: cid) }
+            videos.append((folder, item))
+        }
+        return try videos.map { ($0.item, try namesakes(of: $0.item, in: $0.folder)) }
     }
 
     /// Ordered by what the copies actually cost, not by how many there are: forty copies of

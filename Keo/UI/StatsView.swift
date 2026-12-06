@@ -25,6 +25,8 @@ struct StatsView: View {
     @State private var sheetPath = NavigationPath()
     @Environment(\.stackPath) private var stackPath
     @State private var showingIndexing = false
+    /// A cover, like the viewer: nothing is pushed, so no destination is declared.
+    @State private var duel: DuelRequest?
 
     var body: some View {
         if standalone {
@@ -67,6 +69,9 @@ struct StatsView: View {
                 }
             }
             .sheet(isPresented: $showingIndexing) { IndexingView(client: client) }
+            .fullScreenCover(item: $duel) { request in
+                DuelView(client: client, request: request)
+            }
             .task {
                 stats = try? await IndexStore.shared.statistics(under: FreeboxClient.rootPath)
             }
@@ -260,6 +265,11 @@ struct StatsView: View {
     private func duplicates(_ stats: LibraryStats) -> some View {
         if stats.duplicates.groups > 0 {
             Section {
+                // The copies are mostly videos: the duel is where they get tidied.
+                row { duel = DuelRequest(title: "Vidéos en double", scope: .videoCopies) } label: {
+                    Label("Ranger les vidéos en double", systemImage: "film.stack")
+                        .font(.subheadline)
+                }
                 ForEach(stats.worstDuplicates) { group in
                     row { open(group: group) } label: {
                         VStack(alignment: .leading, spacing: 2) {
@@ -276,8 +286,8 @@ struct StatsView: View {
                    + "\(stats.duplicates.extraFiles.formatted()) fichiers en trop, "
                    + "\(stats.duplicates.recoverableBytes.formatted(.byteCount(style: .file))) "
                    + "récupérables.\n\nMême nom et même taille, ce n'est pas une empreinte : "
-                   + "deux photos différentes peuvent coïncider. À vérifier soi-même avant de "
-                   + "supprimer quoi que ce soit sur la box — Keo, lui, n'y touchera jamais.")
+                   + "deux fichiers différents peuvent coïncider. Ce que tu écartes va dans la "
+                   + "pile « À supprimer », puis dans la Corbeille Keo : rien n'est effacé.")
             }
         }
     }

@@ -1,19 +1,20 @@
 import Foundation
 
-/// A photo sorted and kept, remembered by name and size rather than by path: the same photo
-/// copied into another album, or moved by hand on the NAS, has been looked at already, and
-/// proposing it again would ask the same question twice.
+/// A file sorted and kept, remembered by path and size like the pile. It used to be the name
+/// and the size — but two copies share both, and keeping one is exactly the decision not taken
+/// about the other: the duel of copies then ended as soon as either was kept. The sort still
+/// reads it by name (\`TriageSeries.make\`): there, a copy in another album has been looked at.
 struct KeptKey: Hashable, Sendable {
-    let name: String
+    let path: String
     let size: Int64
 
-    init(name: String, size: Int64) {
-        self.name = name
+    init(path: String, size: Int64) {
+        self.path = path
         self.size = size
     }
 
     init(_ item: Item) {
-        self.init(name: item.name, size: item.size)
+        self.init(path: item.path, size: item.size)
     }
 }
 
@@ -62,10 +63,12 @@ struct TriageSeries {
         var done = 0
         var favoured = 0
         var waiting = 0
+        let keptNames = Set(kept.map { PrintKey(name: ($0.path as NSString).lastPathComponent,
+                                                size: $0.size) })
         for item in candidates where item.kind == .image && seen.insert(item.id).inserted {
             if favourites.contains(item.path) {
                 favoured += 1
-            } else if pile.contains(DiscardKey(item)) || kept.contains(KeptKey(item)) {
+            } else if pile.contains(DiscardKey(item)) || keptNames.contains(PrintKey(item)) {
                 done += 1
             } else if let available, !available.contains(item.id) {
                 waiting += 1
@@ -194,7 +197,7 @@ extension TriageSeries {
         }
     }
 
-    /// The way back from \`write\`: the mark taken off, or exactly what entered the pile.
+    /// The way back from `write`: the mark taken off, or exactly what entered the pile.
     static func unwrite(_ decision: Decision, store: IndexStore) async throws {
         switch decision.choice {
         case .keep: try await store.unmarkKept([decision.item])

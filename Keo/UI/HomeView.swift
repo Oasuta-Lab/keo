@@ -48,6 +48,8 @@ struct HomeView: View {
     @State private var placed: Int?
     /// « 61 groupes · jusqu'à 1,2 Go », or nil until computed.
     @State private var similar: String?
+    /// « 182 groupes · jusqu'à 18,2 Go », or nil while unknown or once no copy is left.
+    @State private var videoCopies: String?
     /// The *year* on screen, not a page index. Identity and selection used to disagree: the
     /// pages were identified by year but selected by position, so a year set rebuilt under
     /// the carousel — which happens on every indexing batch — left the two naming different
@@ -215,7 +217,8 @@ struct HomeView: View {
         .fullScreenCover(item: $triage) { request in
             TriageView(client: client, request: request)
         }
-        .fullScreenCover(item: $duel) { request in
+        // A duel can end with everything kept, which touches no pile and so no revision.
+        .fullScreenCover(item: $duel, onDismiss: { Task { await load() } }) { request in
             DuelView(client: client, request: request)
         }
         // A cover, like the sort and the duel: the map is the root of its own stack.
@@ -1024,6 +1027,17 @@ struct HomeView: View {
                                    detail: similar ?? "…")
                     }
                     .buttonStyle(.plain)
+                    // Only while there is something to tidy, like « À supprimer ».
+                    if let videoCopies {
+                        Divider().padding(.leading, 52)
+                        Button {
+                            duel = DuelRequest(title: "Vidéos en double", scope: .videoCopies)
+                        } label: {
+                            LibraryRow(icon: "film.stack", title: "Vidéos en double",
+                                       detail: videoCopies)
+                        }
+                        .buttonStyle(.plain)
+                    }
                     if pile.count > 0 {
                         Divider().padding(.leading, 52)
                         // Pushed through the stack's path, like every grid: the destination is
@@ -1204,9 +1218,12 @@ struct HomeView: View {
         disk = try? await IndexStore.shared.capacity()
         // Off the main actor: grouping the whole library is a pure pass over every photo.
         let threshold = SimilarTuning.threshold
-        similar = await Task.detached(priority: .utility) {
-            try? await SimilarLibrary.load().summary(threshold: threshold)
+        let tidy = await Task.detached(priority: .utility) { () -> (String, String?)? in
+            guard let library = try? await SimilarLibrary.load() else { return nil }
+            return (library.summary(threshold: threshold), library.videoSummary())
         }.value
+        similar = tidy?.0
+        videoCopies = tidy?.1
 
         // Refreshed in the background, and only when the box answers. A failure here is not
         // worth a word on screen: the remembered figure stays, and it is still true.

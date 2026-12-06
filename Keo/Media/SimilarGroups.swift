@@ -62,7 +62,9 @@ enum SimilarGroups {
     static let threshold: Float = 0.5
 
     enum Kind: Sendable {
-        case twins, copies, similar
+        /// `videoCopies` never comes out of `make`, which compares stills: it is
+        /// `Copies.videoGroups`, handed to the same duel.
+        case twins, copies, similar, videoCopies
     }
 
     struct Group: Identifiable, Equatable, Sendable {
@@ -80,6 +82,7 @@ enum SimilarGroups {
             case .similar: return Plural.count(members.count, "photo similaire", "photos similaires")
             case .twins: return "Même prise, " + Plural.count(members.count, "fichier", "fichiers")
             case .copies: return Plural.count(members.count, "copie probable", "copies probables")
+            case .videoCopies: return "Même vidéo, " + Plural.count(members.count, "copie", "copies")
             }
         }
     }
