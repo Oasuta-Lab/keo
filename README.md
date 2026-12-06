@@ -1572,6 +1572,135 @@ box stays the pile's own « Déplacer dans la corbeille », with its single conf
 9. VoiceOver: the photo reads its name and date; the buttons read « Supprimer », « Garder »;
    the rotor actions on the photo do the same.
 
+## Comparing similar photos
+
+The owner's words: « it should find the photos that look alike, put two side by side each
+time, with several choices — keep A, keep B, or both — then move on comparing one to one ».
+The duel is a sort: it fills the « À supprimer » pile and `kept`, and nothing else. The way
+to the NAS is still the pile's own button, in the same recap.
+
+- **Entries.** « Comparer les photos similaires » in a grid's … menu (not in the pile nor in
+  Keo's trash), and a row of the same name in the Bibliothèque card, whose detail is « 61
+  groupes · jusqu'à 1,2 Go »: the groups still open and what could leave at most — every photo
+  of a group but the heaviest, never a protected one, Live videos not counted. A
+  `fullScreenCover`, no new destination.
+- **Groups**, recomputed every time from the index and the prints, never stored
+  (`SimilarGroups`): **twins**, the same name without its extension and the same second of
+  capture, anywhere — the 1 137 HEIC/JPEG pairs between the two family folders; **copies**,
+  the same name and size, what « Doublons probables » counts; **similar**, within one folder,
+  sorted by capture date, neighbours at most 60 s apart whose prints are closer than 0.5,
+  chained neighbour to neighbour. The three links are joined, so a twin and the burst next to
+  it make one group. Capture dates only. From a grid, the groups touching it come **whole**: a
+  twin lives in the other person's folder by definition.
+- **Prints** (`FeaturePrinter`): Vision's feature print, revision 2, with the face capture
+  quality (revision 3) and the aesthetic score (revision 1), every revision pinned, on the grid
+  thumbnail redrawn to **300 px** on its long side — the smallest a grid thumbnail can be, so it
+  only ever shrinks. The size is part of the version: a print made at another size is not
+  comparable (study: 0.53 apart for the same photo at 400 and 160 px). Stored in
+  `similar.sqlite`, apart from the index, keyed on name + size, the vector in `Float16`
+  (1.5 KB, lossless here: revision 2 already hands out values a half float holds). A row of
+  another version is dropped at opening and computed again.
+- **The distance is computed by Keo.** Euclidean on the stored vectors, which is what
+  `VNFeaturePrintObservation.computeDistance` returns and what the study's 0.5 is measured
+  in. The Swift API's `FeaturePrintObservation.distance(to:)` returns the **square** of it
+  (0.18 where `computeDistance` says 0.43): taking it would have silently moved the
+  threshold to 0.71. `Tests/similar.swift` pins our distance to `computeDistance`.
+- **On demand** (`SimilarityPass`): only the photos with a neighbour within 60 s can join a
+  similar group, so only they are printed. From a folder, at home, missing thumbnails are
+  downloaded; away from home, and always from the library, only what the phone already holds
+  is printed — the 12 GB pass is a folder-by-folder decision, not a side effect. It runs in an
+  actor at utility priority, saves every 24 photos, survives the screen being closed, and
+  never touches the indexing lifecycle: it starts, waits for and completes nothing there.
+- **The duel** (`SimilarDuel`): within a group, in capture order, the first faces the second.
+  Garder A sends B to the pile and A faces the next; Garder B the reverse. **Garder les deux:
+  the next faces the one just kept** — the later of the two, so in a burst its nearest
+  neighbour, the comparison most worth asking — and the earlier is settled. When the group
+  ends, what is left goes into `kept`. ↩︎ (and the shake) without limit in the session.
+- **Never a loser by default.** Favourites, annotated photos and members of a collection are
+  kept: the choice that would send one to the pile is not offered. Two photos already kept or
+  protected meeting are both kept without a question. A photo kept earlier may lose: that is
+  the point of comparing it.
+- **No stored cursor**, as in the sort: a group whose photos are all kept or protected is
+  done; a group interrupted halfway comes back without its losers (they are in the pile) and
+  starts again from its first photo. One limit, inherited from `kept` being keyed on name +
+  size: two copies share a key, so once one is kept the copy group reads as settled.
+- **The star** is a suggestion, never applied: protected first, then the original HEIC over
+  its re-exported JPEG, then sharper faces (both must have faces), then the aesthetic score —
+  a difference under 0.05 gives no star rather than a random one (the study's median gap within
+  a group is 0.09). It always says why, on screen and to VoiceOver.
+- **Screen**: ✕, the group's title (« 3 photos similaires », « Même prise, 2 fichiers »,
+  « 2 copies probables »), « 4 / 61 » in groups, « Terminer ». A and B side by side, each with
+  its capture date to the second, weight, and folder (or why it is protected). Touching a photo
+  enlarges it with the viewer's zoom and an A/B switch to flip between the two; at home the
+  original replaces the thumbnail. Garder A, Les deux, Garder B under the photos, ↩︎ below. One
+  `.selection` tick per decision.
+
+### Tuning the threshold
+
+0.5 comes from one folder of one year, measured without looking at the photos. It has to be
+judged by eye before it is a constant, and that is the only reason a slider exists: CLAUDE.md
+§3 forbids a setting for a value that never changes, and this one has not been chosen yet. So
+it is a **debug-build calibration tool, not a preference** (`SimilarTuning`): no Settings
+screen, a « Voir les groupes · seuil 0,50 » button on the duel's first screen opening a sheet
+with a slider, every similar group with the distance between neighbours, and the pairs that
+missed by less than 0.15. The value is remembered so the duel uses what was just judged, and
+a release build only knows `SimilarGroups.threshold`. Once the owner settles it, the
+constant changes and `SimilarTuning` and the sheet go.
+
+### Measured on the iPhone
+
+Measured on the iPhone Air on 6 December 2026, at home over Wi-Fi, the app in the
+foreground, on « Photos Pauline/2023 » (2 837 photos), two slices of the photos that have a
+neighbour within 60 s, none of whose thumbnails was on the phone:
+
+| Slice | Photos | Thumbnail (download + decode) | Vision (print + faces + aesthetics) | Total |
+|---|---|---|---|---|
+| first | 200 | 205 ms a photo | 32.4 ms a photo | 47.4 s |
+| next | 400 | 188 ms a photo | 32.5 ms a photo | 88.2 s |
+
+So about **0.22 s a photo, six sevenths of it the network**, one thumbnail at a time. A folder
+like this one (about 2 000 photos with a neighbour) takes some 7 minutes the first time; the
+whole library, about 13 000 such photos, would be some 48 minutes — which is why the library
+entry prints only what the phone already holds. Once a thumbnail is cached, a print costs the
+32 ms of Vision alone. The 600 prints take 3.5 MB in `similar.sqlite` (WAL included).
+
+What those 600 prints give, read back from the device's own files: 501 neighbour pairs within
+60 s, a median distance of 0.42, 65 % under 0.5. At 0.5, 109 similar groups holding 437
+photos, the largest 19; at 0.6, 111 groups but the largest grows to 41 — chaining starts to
+drift, a hint that the threshold should not go much higher. The twin rule finds 1 138 groups
+in the device's index (the study counted 1 137). The trigger for this measurement was a
+debug-only launch variable, removed before the commit: the same trace line
+(`similar pass … thumbnail_ms … vision_ms …`) is written by every real pass.
+
+### Checking the duel by hand
+
+1. A folder with bursts (« Photos Pauline/2023 »), at home: … → « Comparer les photos
+   similaires ». The print screen counts up, then the first screen says how many groups and
+   how much at most; « Voir les groupes » (debug build) shows the groups and the distances.
+2. « Commencer »: two photos, A and B, dates to the second, weights, folders. Garder A: B
+   disappears, A faces the next photo; one light tick. Garder les deux: the next one faces B.
+3. The last duel of a group moves on to the next group and « 2 / N »; the photos kept are not
+   proposed again by « Trier » (the sort).
+4. ↩︎ and shaking go back one decision at a time, across groups, to the first and no further.
+5. A group with a favourite: the heart shows, the button that would discard it is greyed.
+6. A HEIC/JPEG twin between the two family folders: the star sits on the HEIC, « L'original
+   HEIC ». Keep the JPEG: the HEIC goes to the pile **with its Live video** (one tile, video
+   inside, in the pile's grid).
+7. Touch a photo: it fills the screen, pinch and double tap zoom, A/B flips; at home the
+   original arrives after a moment. « Réduire » comes back.
+8. Close halfway, kill the app, reopen the same folder: the groups already finished are gone
+   (« N groupes déjà comparés » when all were kept), the interrupted one starts again without
+   its loser.
+9. « Terminer »: the recap counts and weighs; touching a photo rescues it. « Déplacer dans la
+   corbeille » is the pile's usual confirmation (the whole pile).
+10. Home: the « Comparer les photos similaires » row shows the groups and the weight; it drops
+    as groups are finished.
+11. Away from home: the prints come only from cached thumbnails, and the first screen says
+    how many photos wait.
+12. VoiceOver: each photo reads « Photo A », its name, date, weight, « suggérée » when it
+    carries the star; the buttons read « Garder A », « Garder les deux », « Garder B »,
+    « Annuler la dernière décision ».
+
 ## iCloud sync of personalisation
 
 `Keo/Sync/` mirrors the five kinds of personalisation (`favourite`, `shortcut`, `collection`,
