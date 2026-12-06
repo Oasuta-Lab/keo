@@ -181,6 +181,16 @@ actor IndexStore {
       PRIMARY KEY (path, size)
     ) WITHOUT ROWID;
 
+    -- What a sort has kept, so it is never proposed again. Keyed on the name and the size, not
+    -- the path: a copy in another album, or a file moved by hand, has been looked at already.
+    -- Local like the pile, and out of reach of a rebuild of the index.
+    CREATE TABLE IF NOT EXISTS kept (
+      name  TEXT    NOT NULL,
+      size  INTEGER NOT NULL,
+      added REAL    NOT NULL,
+      PRIMARY KEY (name, size)
+    ) WITHOUT ROWID;
+
     -- The intention journal of Keo's trash: one row per file about to be moved, written before
     -- the request goes out and removed in the same transaction that records what the box
     -- shows afterwards. A row still here at launch is a batch the app was killed in the
@@ -1134,6 +1144,74 @@ actor IndexStore {
 
     private func bumpDiscardRevision() throws {
         try setValue((try value(forKey: "discardRevision") ?? 0) + 1, forKey: "discardRevision")
+    }
+
+    // MARK: Sorting
+
+    /// Records photos a sort kept, and returns those not already known — undoing a keep takes
+    /// out that and nothing else, so a photo kept by an earlier series stays kept.
+    @discardableResult
+    func markKept(_ items: [Item]) throws -> [Item] {
+        try open()
+        let chosen = items.filter { !$0.isDirectory }
+        guard !chosen.isEmpty else { return [] }
+        var added: [Item] = []
+        try exec("BEGIN IMMEDIATE")
+        do {
+            var statement: OpaquePointer?
+            defer { sqlite3_finalize(statement) }
+            try prepare("INSERT OR IGNORE INTO kept (name, size, added) VALUES (?, ?, ?)",
+                        into: &statement)
+            let now = Date().timeIntervalSince1970
+            for item in chosen {
+                sqlite3_reset(statement)
+                bind(statement, 1, item.name)
+                sqlite3_bind_int64(statement, 2, item.size)
+                sqlite3_bind_double(statement, 3, now)
+                guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.write(message) }
+                if sqlite3_changes(db) > 0 { added.append(item) }
+            }
+            try exec("COMMIT")
+        } catch {
+            try? exec("ROLLBACK")
+            throw error
+        }
+        return added
+    }
+
+    func unmarkKept(_ items: [Item]) throws {
+        try open()
+        guard !items.isEmpty else { return }
+        try exec("BEGIN IMMEDIATE")
+        do {
+            var statement: OpaquePointer?
+            defer { sqlite3_finalize(statement) }
+            try prepare("DELETE FROM kept WHERE name = ? AND size = ?", into: &statement)
+            for item in items {
+                sqlite3_reset(statement)
+                bind(statement, 1, item.name)
+                sqlite3_bind_int64(statement, 2, item.size)
+                guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.write(message) }
+            }
+            try exec("COMMIT")
+        } catch {
+            try? exec("ROLLBACK")
+            throw error
+        }
+    }
+
+    /// One query for a whole series, like `discardKeys()` for a grid.
+    func keptKeys() throws -> Set<KeptKey> {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("SELECT name, size FROM kept", into: &statement)
+        var keys: Set<KeptKey> = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let raw = sqlite3_column_text(statement, 0) else { continue }
+            keys.insert(KeptKey(name: String(cString: raw), size: sqlite3_column_int64(statement, 1)))
+        }
+        return keys
     }
 
     /// Every file of the folder sharing this still's stem, as the index knows them.

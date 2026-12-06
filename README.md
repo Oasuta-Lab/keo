@@ -1501,6 +1501,77 @@ On the iPhone, at home, with a folder of copies of no value (never a real album)
     and `trace.log` has a `trash resumed` line.
 14. Empty the trash by hand from the Finder: Keo never offers to.
 
+## Sorting photo by photo
+
+The pile answers "this one goes"; sorting answers "go through these". It is iteration 4 of the
+study, and it **writes nothing new to the NAS**: it only fills the pile, and the one way to the
+box stays the pile's own « Déplacer dans la corbeille », with its single confirmation.
+
+- **Entry points.** « Trier ces photos » in a grid's … menu (not in the pile, not in Keo's
+  trash), and « Trier » in the home Bibliothèque card, which sorts the whole library newest
+  first. Both open `TriageView` as a `fullScreenCover`, like the viewer: **no destination is
+  declared**, so the `navigationDestination` trap cannot come back through here.
+- **The screen.** Black, one photo at a time. Top: ✕, the series title, « 12 / 240 »,
+  « Terminer ». Under the photo, the capture date (never the modification date) and the
+  weight. Bottom: Supprimer on the left, ↩︎ in the middle, Garder on the right. Swiping left
+  is Supprimer, right is Garder, with the word appearing as the photo leans; **every gesture
+  has its button**. Touching the photo fills the screen with the viewer's `ZoomableImage`
+  (pinch, double tap), swipes off until « Réduire ». One `.selection` haptic per decision, none
+  for an undo. VoiceOver reads the photo by name and date, the buttons as « Supprimer » and
+  « Garder », and offers both as actions on the photo.
+- **Stills only.** A video has no place in « Trier ces photos », and a Live video follows its
+  still under `DiscardPile.companion`, through the pile's own `discard`: never asked about.
+- **Favourites are never proposed**: taken out before the first photo and said (« 3 favoris
+  gardés d'office »).
+- **Decisions are written as they are made.** Garder goes into a local `kept` table keyed on
+  **name + size** (a copy elsewhere, or a file moved by hand, was looked at already);
+  Supprimer goes into the pile. Both are left out of the next series and counted as done, so
+  there is no stored cursor: a series killed at any point picks up at the first photo not
+  decided, and the progress still reads against the whole series. `kept` is a new table (no
+  default value to trap a migration), outlives « Tout relire depuis zéro », and is never
+  journalled to iCloud.
+- **Undo without limit inside the series** (↩︎ and the shake, which the screen catches for
+  itself): each step takes out exactly what it wrote — the mark, or the still and its video.
+  Nothing before the series: an earlier session is not this one's to undo.
+- **The recap**, at the end or on « Terminer »: « 38 gardées, 14 à supprimer, 410 Mo » (the
+  weight counts the Live videos that went along), the photos set aside in a grid — touching
+  one **rescues** it: out of the pile with its video, and kept. Then, when the box answers,
+  the pile's own `TrashBar`; it moves the **whole pile**, and the recap says so when the pile
+  holds more than this series. Away from home, the photos simply stay in the pile.
+- **Away from home**, only what already has a grid thumbnail on the phone is proposed
+  (`ThumbnailPipeline.cached(among:)`, one directory listing); the rest is counted and said
+  (« 120 photos attendent le retour à la maison »). At home the thumbnail shows at once and
+  the original replaces it once downloaded; the next six thumbnails are warmed through the
+  pipeline's `PrefetchWindow`.
+- **The logic lives outside SwiftUI**, in `TriageSeries` (order, decisions, undo, rescue,
+  totals, resume, exclusions) and its three writers; `Tests/triage.swift` checks it pure and
+  on the real SQLite, kill and resume included.
+
+### Checking the sort by hand
+
+1. Home, box reachable: « Trier » in Bibliothèque opens « Toutes les photos » on black, with
+   « 1 / N ». Swipe right: next photo, a light tick. Swipe left: next photo, and the home row
+   « À supprimer » shows one file once the screen is closed.
+2. The buttons do the same as the swipes; ↩︎ brings back the previous photo, as far back as
+   the first of the series and no further. Shake: same as ↩︎. After closing, shake still
+   undoes on the home screen (the app's own catcher takes over again).
+3. Touch the photo: it fills the screen, pinch and double tap zoom, swipes do nothing;
+   « Réduire » comes back.
+4. A Live Photo with both halves read: Supprimer, then open the pile: one tile, video inside.
+   ↩︎ in the sort takes both out of the pile.
+5. A folder with a favourite: « Trier ces photos » from its … menu: the favourite never shows,
+   and the line above the first photo says it was kept.
+6. Decide five photos, close with ✕, kill the app, relaunch, sort the same folder: it starts
+   on the sixth, « 6 / N ». Photos kept earlier never come back; one put back from the pile
+   does.
+7. « Terminer »: the recap counts and weighs, shows the photos set aside; touch one: it leaves
+   the grid and the count. « Déplacer dans la corbeille » shows the pile's usual confirmation
+   (the whole pile), and the files arrive in « Corbeille Keo ».
+8. Away from home (cellular, box unreachable): the sort proposes only photos already seen in a
+   grid, says how many wait, and the recap says the photos stay in the pile — no trash button.
+9. VoiceOver: the photo reads its name and date; the buttons read « Supprimer », « Garder »;
+   the rotor actions on the photo do the same.
+
 ## iCloud sync of personalisation
 
 `Keo/Sync/` mirrors the five kinds of personalisation (`favourite`, `shortcut`, `collection`,

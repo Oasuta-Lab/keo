@@ -75,6 +75,13 @@ final class Undoer: ObservableObject {
         }
     }
 
+    /// The pile or a mark changed under a screen that has its own way back — a sort keeps its
+    /// undo inside the series. Every screen that reads the revision repaints, nothing is
+    /// added to the stack.
+    func changed() {
+        revision += 1
+    }
+
     func undo() {
         guard !undoing, let step = stack.popLast(), let revert = step.revert else { return }
         undoing = true

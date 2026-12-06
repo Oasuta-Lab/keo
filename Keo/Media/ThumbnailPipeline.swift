@@ -60,6 +60,22 @@ actor ThumbnailPipeline {
         }
     }
 
+    /// Which of these already have a grid thumbnail on the phone: away from home, that is all
+    /// a sort can show. One directory listing rather than one `stat` per photo, since the
+    /// whole library can be asked at once.
+    func cached(among items: [Item]) -> Set<Item.ID> {
+        let onDisk = Set((try? FileManager.default.contentsOfDirectory(
+            atPath: disk.directory.path)) ?? [])
+        var found: Set<Item.ID> = []
+        for item in items where item.isMedia {
+            let key = key(for: item, maxPixel: Self.gridSize)
+            if memory[key] != nil || onDisk.contains(disk.url(for: key).lastPathComponent) {
+                found.insert(item.id)
+            }
+        }
+        return found
+    }
+
     /// A file whose probe cannot be trusted is rendered by a different route, so it gets a
     /// different key — which is what retires the blank thumbnails already sitting on disk.
     private func key(for item: Item, maxPixel: CGFloat) -> String {
