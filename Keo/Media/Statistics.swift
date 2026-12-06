@@ -191,9 +191,6 @@ enum Statistics {
     /// one `strftime(…, 'localtime')` grouped by, and the one a day filter will use.
     static func day(_ text: String) -> Date? { dayFormatter.date(from: text) }
 
-    /// `MM-DD`, the shape `strftime('%m-%d', …)` produces for "the same day, other years".
-    static func monthDay(_ date: Date) -> String { monthDayFormatter.string(from: date) }
-
     static func monthName(_ encoded: Int) -> String {
         let components = DateComponents(year: encoded / 12, month: encoded % 12 + 1, day: 1)
         guard let date = Calendar.current.date(from: components) else { return "?" }
@@ -204,13 +201,6 @@ enum Statistics {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }()
-
-    private static let monthDayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "MM-dd"
         return formatter
     }()
 

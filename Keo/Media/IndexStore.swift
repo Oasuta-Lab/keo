@@ -3105,7 +3105,22 @@ actor IndexStore {
         return try memories(today, limit: limit)
     }
 
+    /// A chosen day of the year, in every year before today — the same query as today's, so
+    /// a day caught up on the morning after shows exactly what the card showed the day before.
+    /// The bound is today rather than the chosen day's own date: a day already past this year
+    /// is a memory too, and a day still to come this year has nothing to show yet.
+    func memories(on day: MonthDay, before today: Date = Date(), limit: Int = 120) throws -> [Item] {
+        try open()
+        return try memories(day, before: today, limit: limit)
+    }
+
     private func memories(_ today: Date, limit: Int) throws -> [Item] {
+        try memories(MonthDay(today), before: today, limit: limit)
+    }
+
+    /// The capture date and nothing else: on a NAS the modification date is the day the file
+    /// was copied, and a copy made on 25 December is not a Christmas memory.
+    private func memories(_ day: MonthDay, before today: Date, limit: Int) throws -> [Item] {
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
         try prepare(Self.fileColumns + """
@@ -3114,7 +3129,7 @@ actor IndexStore {
                AND strftime('%m-%d', fi.capture, 'unixepoch', 'localtime') = ?1
              ORDER BY fi.capture DESC, d.path, fi.name LIMIT ?3
             """, into: &statement)
-        bind(statement, 1, Statistics.monthDay(today))
+        bind(statement, 1, day.key)
         sqlite3_bind_double(statement, 2,
                             Calendar.current.startOfDay(for: today).timeIntervalSince1970)
         sqlite3_bind_int64(statement, 3, Int64(limit))

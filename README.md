@@ -208,6 +208,47 @@ this screen opens on every launch. The box can stay off all day without Home so 
 blinking, which is the point, since it sits on the home network and the phone is not on it
 two thirds of the time.
 
+### Catching up on a missed day
+
+« Ce jour-là » changes at midnight, so a day not opened was a day lost. A line under the card,
+**Choisir un autre jour**, opens two wheels, day then month, and the card shows that day for
+every year; **Revenir à aujourd'hui** brings today back. The line also stands when the day is
+empty, which is precisely when someone needs a way to the day before.
+
+- **No year, so not a `DatePicker`.** Bound to a `Date`, a picker lives in the current year,
+  and in 2026 it cannot offer 29 February. `MonthDay` (`Keo/Media/`) lets February go to 29,
+  pulls 31 March back to 30 April when the month wheel turns, and reads a date in the
+  Gregorian calendar whatever the phone is set to, since `strftime('%m-%d')` knows no other.
+- **One query for both.** A chosen day and today go through the same SQL, on the capture date
+  only and bounded by the start of today: the catch-up the morning after shows exactly what
+  the card showed the day before, a day already past this year counts, and a copy made on 25
+  December is not a Christmas memory.
+- **A catch-up, not a new default.** The choice lives in the view's state and remembers the
+  day it was made (`DayChoice`): relaunching, or the calendar moving on, opens on today again.
+- **Nothing pushed differently.** The card still pushes `.results`, titled « 25 décembre
+  2019 » instead of « Ce jour-là en 2019 », and the wheels are a sheet: no destination is
+  declared outside `PushTargets`. Statistics and the widget stay on today.
+
+To check by hand, on the device:
+
+1. A day with memories: **Choisir un autre jour** → a day known to have photos (a birthday,
+   25 décembre) → **Afficher**. The card's eyebrow reads « LE 25 DÉCEMBRE », the years match
+   the library, a tap opens « 25 décembre <année> » with the right photos.
+2. **Revenir à aujourd'hui**: the card shows today again and the eyebrow « CE JOUR-LÀ ».
+3. An empty day: pick a day with nothing. « Rien le … dans les années passées » shows with the
+   line, and the line still leads back.
+4. A day where today is empty: the line stands alone under « Rien ce jour-là … »; yesterday
+   can be picked from it.
+5. 29 February: offered by the wheel, shows only leap years; from 31 janvier, turning to
+   février lands on 29.
+6. 1er janvier and 31 décembre: a photo taken around midnight on New Year's Eve sits on the
+   day the phone's clock showed.
+7. A file copied to the NAS on the chosen day but taken another day does not appear.
+8. Pick a day, kill the app, relaunch: back on today. Pick a day in the evening and leave
+   the app open past midnight, then pull to refresh: back on today.
+9. VoiceOver: the line reads « Choisir un autre jour » or « Jour affiché : … », the wheels
+   are adjustable, the card still announces « 25 décembre 2019 » as a button.
+
 ### The Pinned tab goes away
 
 A pin is an **accelerator, not a destination**, and parking an accelerator in a destination
