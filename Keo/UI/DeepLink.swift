@@ -4,7 +4,8 @@ import Foundation
 /// that can quietly be wrong: a widget whose tap opens the root of the NAS looks like a
 /// working widget.
 ///
-/// The URLs are built by `WidgetManifest.link(folder:)` and `link(day:)`, in the app, and
+/// The URLs are built by `WidgetManifest.link(folder:)` and `link(day:)`, and by
+/// `MorningPlan.link(_:)` for the morning notification, in the app, and
 /// read back here. Both ends therefore live in the repository — but the one that *emits*
 /// them is copied into the extension, so the two can drift. The checks pin the round trip.
 enum DeepLink: Equatable, Sendable {
@@ -13,6 +14,9 @@ enum DeepLink: Equatable, Sendable {
     /// The statistics screen. No parameter: it is the whole library, and the one screen that
     /// prints the coverage widget's numbers next to the reserves a widget cannot carry.
     case statistics
+    /// « Ce jour-là » on a day of the year: what a tap on the morning notification opens.
+    /// The day rather than a date, since the card spans every year.
+    case onThisDay(MonthDay)
 
     init?(_ url: URL) {
         guard url.scheme == "keo",
@@ -34,6 +38,10 @@ enum DeepLink: Equatable, Sendable {
             self = .day(Date(timeIntervalSince1970: seconds))
         case "stats":
             self = .statistics
+        case "onthisday":
+            guard let raw = query.first(where: { $0.name == "day" })?.value,
+                  let day = MonthDay(key: raw) else { return nil }
+            self = .onThisDay(day)
         default:
             return nil
         }

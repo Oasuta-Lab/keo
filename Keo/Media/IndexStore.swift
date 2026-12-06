@@ -2842,7 +2842,7 @@ actor IndexStore {
     func homeSummary(on today: Date = Date()) throws -> HomeSummary {
         try open()
         var summary = HomeSummary()
-        summary.memories = try memories(today, limit: 120)
+        summary.memories = try memories(today, limit: Self.cardLimit)
         summary.years = try years()
         if let first = try scalar("SELECT CAST(min(capture) AS INTEGER) FROM file "
                                 + "WHERE kind IN (1, 2) AND capture IS NOT NULL AND live = 0") {
@@ -3109,10 +3109,56 @@ actor IndexStore {
     /// a day caught up on the morning after shows exactly what the card showed the day before.
     /// The bound is today rather than the chosen day's own date: a day already past this year
     /// is a memory too, and a day still to come this year has nothing to show yet.
-    func memories(on day: MonthDay, before today: Date = Date(), limit: Int = 120) throws -> [Item] {
+    func memories(on day: MonthDay, before today: Date = Date(),
+                  limit: Int = cardLimit) throws -> [Item] {
         try open()
         return try memories(day, before: today, limit: limit)
     }
+
+    /// How many memories the Home card holds: the most recent, in every year.
+    static let cardLimit = 120
+
+    /// What `memories(on:before:)` would show, counted per year rather than listed: the
+    /// morning notification says how much there is and when, and shows none of it. Newest
+    /// year first, like the card.
+    ///
+    /// Over the same ordered, bounded selection as the card, not over every match: a year
+    /// announced in the morning that the card has cut off could not be opened from it.
+    func memoryYears(on day: MonthDay, before today: Date,
+                     limit: Int = cardLimit) throws -> [YearTally] {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("""
+            SELECT CAST(strftime('%Y', capture, 'unixepoch', 'localtime') AS INTEGER) AS annee,
+                   sum(kind = 1), sum(kind = 2)
+            FROM (SELECT fi.capture, fi.kind
+                  FROM file fi JOIN folder d ON d.id = fi.folder_id
+                  WHERE \(Self.memoryFilter)
+                  ORDER BY fi.capture DESC, d.path, fi.name LIMIT ?3)
+            GROUP BY annee ORDER BY annee DESC
+            """, into: &statement)
+        bind(statement, 1, day.key)
+        sqlite3_bind_double(statement, 2,
+                            Calendar.current.startOfDay(for: today).timeIntervalSince1970)
+        sqlite3_bind_int64(statement, 3, Int64(limit))
+        var years: [YearTally] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            years.append(YearTally(year: Int(sqlite3_column_int64(statement, 0)),
+                                   photos: Int(sqlite3_column_int64(statement, 1)),
+                                   videos: Int(sqlite3_column_int64(statement, 2))))
+        }
+        return years
+    }
+
+    /// One filter for the card and for the notification that sends people to it: a morning
+    /// that promises three photos must open on those three. `?1` is the day's key, `?2` the
+    /// start of today.
+    private static let memoryFilter = """
+        fi.kind IN (1, 2) AND fi.capture IS NOT NULL AND fi.live = 0
+          AND fi.capture < ?2
+          AND strftime('%m-%d', fi.capture, 'unixepoch', 'localtime') = ?1
+        """
 
     private func memories(_ today: Date, limit: Int) throws -> [Item] {
         try memories(MonthDay(today), before: today, limit: limit)
@@ -3124,9 +3170,7 @@ actor IndexStore {
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
         try prepare(Self.fileColumns + """
-             WHERE fi.kind IN (1, 2) AND fi.capture IS NOT NULL AND fi.live = 0
-               AND fi.capture < ?2
-               AND strftime('%m-%d', fi.capture, 'unixepoch', 'localtime') = ?1
+             WHERE \(Self.memoryFilter)
              ORDER BY fi.capture DESC, d.path, fi.name LIMIT ?3
             """, into: &statement)
         bind(statement, 1, day.key)

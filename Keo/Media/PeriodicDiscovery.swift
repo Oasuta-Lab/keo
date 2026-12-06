@@ -109,6 +109,9 @@ enum PeriodicDiscovery {
             // finds something, yes — that is the whole point of the pass.
             if indexer.lastSummary?.changedNothing == true { indexer.lastSummary = nil }
             trace("discovery end")
+            // Before completing: once the task is done, the process can be gone before the
+            // mornings ahead learn what this pass found.
+            await MorningNotifications.replan()
             task.setTaskCompleted(success: true)
         }
     }

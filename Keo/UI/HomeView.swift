@@ -13,6 +13,9 @@ import SwiftUI
 struct HomeView: View {
     let client: FreeboxClient
     let boxName: String
+    /// A day a notification asked for. Taken into `dayChoice` and cleared, so it is a
+    /// catch-up like any other and today comes back on its own the next day.
+    @Binding var askedDay: MonthDay?
 
     @EnvironmentObject private var indexer: Indexer
     @EnvironmentObject private var store: Store
@@ -47,6 +50,11 @@ struct HomeView: View {
     /// The chosen day's memories. Today's come with the summary.
     @State private var chosenMemories: [Item] = []
     @State private var pickingDay = false
+    /// The morning notification: `nil` until the owner has answered the invitation once.
+    @State private var mornings: Bool?
+    @State private var stoppingMornings = false
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     /// Advances once per auto-turn, and indexes into each year's photos — so a year that
     /// comes back round does not come back with the same picture.
     @State private var rotation = 0
@@ -155,6 +163,20 @@ struct HomeView: View {
                + "aussi, et il faudra réappuyer sur ✓ sur la face avant de la Freebox.")
         }
         .task { await load() }
+        // On every return, not once: the answer that matters may have just been given in
+        // Settings.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            mornings = await MorningNotifications.state()
+        }
+        .onChange(of: askedDay, initial: true) { _, asked in
+            guard let asked else { return }
+            dayChoice = DayChoice(day: asked, madeOn: Date())
+            askedDay = nil
+            // A choice of today shows the summary's memories, and Home left open overnight
+            // still holds yesterday's.
+            Task { await load() }
+        }
         .onChange(of: dayChoice) { _, _ in
             chosenMemories = []
             Task { await loadShownDay() }
@@ -356,12 +378,59 @@ struct HomeView: View {
                 if shownDay != nil {
                     Button("Revenir à aujourd'hui") { dayChoice = nil }
                 }
+                if let mornings { morningBell(on: mornings) }
             }
             .font(.subheadline.weight(.medium))
+            // Asked here, by the card the notification is about, and once: whatever the
+            // answer, the line gives way to the bell, which is where it is changed later.
+            if mornings == nil {
+                Button(action: startMornings) {
+                    Label("Me le rappeler chaque matin", systemImage: "bell")
+                }
+                .font(.subheadline)
+                .accessibilityHint("Une notification à 9 h les jours où il y a des souvenirs")
+            }
+        }
+        .confirmationDialog("Ne plus rappeler « Ce jour-là » chaque matin ?",
+                            isPresented: $stoppingMornings, titleVisibility: .visible) {
+            Button("Ne plus me rappeler") {
+                Task {
+                    await MorningNotifications.disable()
+                    mornings = false
+                }
+            }
+            Button("Annuler", role: .cancel) {}
         }
         .sheet(isPresented: $pickingDay) {
             DayPicker(initial: shownDay ?? MonthDay(Date())) { picked in
                 dayChoice = picked.map { DayChoice(day: $0, madeOn: Date()) }
+            }
+        }
+    }
+
+    private func morningBell(on: Bool) -> some View {
+        Button {
+            if on { stoppingMornings = true } else { startMornings() }
+        } label: {
+            Image(systemName: on ? "bell.fill" : "bell.slash")
+        }
+        .accessibilityLabel(on ? "Rappel du matin activé" : "Rappel du matin désactivé")
+        .accessibilityHint(on ? "Arrêter la notification de 9 h"
+                              : "Recevoir une notification à 9 h les jours où il y a des souvenirs")
+    }
+
+    /// A refusal already recorded by iOS cannot be asked again from the app: only Settings
+    /// can lift it, so that is where the tap goes.
+    private func startMornings() {
+        Task {
+            switch await MorningNotifications.enable() {
+            case .on: mornings = true
+            case .refused: mornings = false
+            case .blockedInSettings:
+                mornings = false
+                if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                    openURL(url)
+                }
             }
         }
     }
