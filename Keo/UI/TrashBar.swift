@@ -21,7 +21,11 @@ struct TrashBar: View {
     }
 
     var body: some View {
-        Group {
+        // A stack, not a `Group`: a `Group` hands its modifiers to its children, and while
+        // the box has not answered there is no child — so the probe below never ran and the
+        // button never appeared, which is exactly what the first test on the iPhone showed.
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 0)
             if reachable {
                 Button(role: .destructive) { prepare() } label: {
                     HStack(spacing: 8) {
@@ -41,7 +45,10 @@ struct TrashBar: View {
                 .padding(.vertical, 8)
             }
         }
-        .task { reachable = await client.answers() }
+        .task {
+            reachable = await client.answers()
+            trace("trash door reachable=\(reachable)")
+        }
         .confirmationDialog("Déplacer dans la Corbeille Keo ?",
                             isPresented: Binding(get: { proposal != nil },
                                                  set: { if !$0 { proposal = nil } }),
