@@ -66,6 +66,8 @@ actor IndexStore {
         // NULL on purpose, and nullable: "nobody has looked" is a third state, and the `kind`
         // migration already taught this file what a wrong default costs.
         try? exec("ALTER TABLE file ADD COLUMN cid TEXT")
+        // 0 is "toward the trash", which is what every row written before the column was.
+        try? exec("ALTER TABLE trash_intent ADD COLUMN direction INTEGER NOT NULL DEFAULT 0")
         // Rows written before the column existed were all read ones.
         try? exec("UPDATE file SET read = 1 WHERE read = 0 AND capture IS NOT NULL")
 
@@ -192,6 +194,23 @@ actor IndexStore {
       destination TEXT    NOT NULL,
       batch       TEXT    NOT NULL,
       added       REAL    NOT NULL,
+      direction   INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (path, size)
+    ) WITHOUT ROWID;
+
+    -- What the index knew of a file Keo put in its trash, so putting it back costs no re-read
+    -- and its arrival keeps its first date instead of resurfacing in « Derniers ajouts ».
+    -- Keyed on the path it came from. Outside the index's lifetime, like the journal.
+    CREATE TABLE IF NOT EXISTS trashed (
+      path       TEXT    NOT NULL,
+      size       INTEGER NOT NULL,
+      capture    REAL,
+      read       INTEGER NOT NULL,
+      kind       INTEGER NOT NULL,
+      live       INTEGER NOT NULL,
+      cid        TEXT,
+      arrived    REAL,
+      added      REAL    NOT NULL,
       PRIMARY KEY (path, size)
     ) WITHOUT ROWID;
 
@@ -1193,15 +1212,16 @@ actor IndexStore {
 
     /// Writes the intention for one move, before the request that carries it out.
     func recordTrashIntent(_ files: [Item], source: String, destination: String,
-                           batch: String, at time: Double = Date().timeIntervalSince1970) throws {
+                           batch: String, direction: TrashIntent.Direction = .toTrash,
+                           at time: Double = Date().timeIntervalSince1970) throws {
         try open()
         try exec("BEGIN IMMEDIATE")
         do {
             var statement: OpaquePointer?
             defer { sqlite3_finalize(statement) }
             try prepare("INSERT OR REPLACE INTO trash_intent "
-                      + "(path, name, size, source, destination, batch, added) "
-                      + "VALUES (?, ?, ?, ?, ?, ?, ?)", into: &statement)
+                      + "(path, name, size, source, destination, batch, added, direction) "
+                      + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", into: &statement)
             for file in files {
                 sqlite3_reset(statement)
                 bind(statement, 1, file.path)
@@ -1211,6 +1231,7 @@ actor IndexStore {
                 bind(statement, 5, destination)
                 bind(statement, 6, batch)
                 sqlite3_bind_double(statement, 7, time)
+                sqlite3_bind_int64(statement, 8, Int64(direction.rawValue))
                 guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.write(message) }
             }
             try exec("COMMIT")
@@ -1226,7 +1247,8 @@ actor IndexStore {
         try open()
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
-        try prepare("SELECT path, name, size, source, destination, batch, added FROM trash_intent "
+        try prepare("SELECT path, name, size, source, destination, batch, added, direction "
+                  + "FROM trash_intent "
                   + "WHERE added < ? ORDER BY added, source, name", into: &statement)
         sqlite3_bind_double(statement, 1, time)
         var found: [TrashIntent] = []
@@ -1237,7 +1259,9 @@ actor IndexStore {
             let file = Item(path: text(0), name: text(1), isDirectory: false,
                             size: sqlite3_column_int64(statement, 2), modified: nil, mimeType: nil)
             found.append(TrashIntent(file: file, source: text(3), destination: text(4),
-                                     batch: text(5), added: sqlite3_column_double(statement, 6)))
+                                     batch: text(5), added: sqlite3_column_double(statement, 6),
+                                     direction: TrashIntent.Direction(
+                                        rawValue: Int(sqlite3_column_int64(statement, 7))) ?? .toTrash))
         }
         return found
     }
@@ -1250,7 +1274,9 @@ actor IndexStore {
     /// again. The source folder loses its stamp, so the next pass lists it again and weighs
     /// it again; nothing else of the indexing is touched — no sweep, no completion.
     ///
-    /// Favourites, notes and collections are left exactly as they were.
+    /// What the index knew of each file that reached the trash is kept in `trashed` first,
+    /// so putting it back re-reads nothing. Favourites, notes and collections are left exactly
+    /// as they were.
     func settleTrash(_ verdict: TrashPlan.Verdict, source: String) throws {
         try open()
         let gone = verdict.moved + verdict.vanished
@@ -1258,6 +1284,28 @@ actor IndexStore {
         guard !all.isEmpty else { return }
         try exec("BEGIN IMMEDIATE")
         do {
+            if !verdict.moved.isEmpty, let id = try folderID(source, create: false) {
+                var keep: OpaquePointer?
+                defer { sqlite3_finalize(keep) }
+                try prepare("""
+                    INSERT OR REPLACE INTO trashed
+                      (path, size, capture, read, kind, live, cid, arrived, added)
+                    SELECT ?, f.size, f.capture, f.read, f.kind, f.live, f.cid,
+                           (SELECT a.added FROM arrival a WHERE a.folder_id = f.folder_id
+                              AND a.name = f.name AND a.size = f.size), ?
+                    FROM file f WHERE f.folder_id = ? AND f.name = ? AND f.size = ?
+                    """, into: &keep)
+                let now = Date().timeIntervalSince1970
+                for item in verdict.moved {
+                    sqlite3_reset(keep)
+                    bind(keep, 1, source + "/" + item.name)
+                    sqlite3_bind_double(keep, 2, now)
+                    sqlite3_bind_int64(keep, 3, id)
+                    bind(keep, 4, item.name)
+                    sqlite3_bind_int64(keep, 5, item.size)
+                    guard sqlite3_step(keep) == SQLITE_DONE else { throw Failure.write(message) }
+                }
+            }
             if !gone.isEmpty, let id = try folderID(source, create: false) {
                 for table in ["file", "arrival"] {
                     var statement: OpaquePointer?
@@ -1281,6 +1329,73 @@ actor IndexStore {
                 for item in items {
                     sqlite3_reset(statement)
                     bind(statement, 1, item.path)
+                    sqlite3_bind_int64(statement, 2, item.size)
+                    guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.write(message) }
+                }
+            }
+            try bumpDiscardRevision()
+            try exec("COMMIT")
+        } catch {
+            try? exec("ROLLBACK")
+            throw error
+        }
+    }
+
+    /// Records a file put back from the trash, from what the box showed after the move.
+    ///
+    /// What came back gets its index row again, from `trashed`: capture date, kind, Live
+    /// identifier, and its arrival with its **first** date — otherwise a photo put back would
+    /// climb to the top of « Derniers ajouts ». A file Keo has no memory of (put in the trash
+    /// from the Finder, or by another device) is left to the next pass, which reads it like
+    /// any newcomer. The folder loses its stamp either way, so that pass relists it. What
+    /// stayed in the trash — its place was taken, or its folder is gone — stays remembered.
+    func settleRestore(_ verdict: TrashPlan.Verdict, into folder: String) throws {
+        try open()
+        let done = verdict.moved + verdict.vanished
+        let all = done + verdict.stayed
+        guard !all.isEmpty else { return }
+        try exec("BEGIN IMMEDIATE")
+        do {
+            if !verdict.moved.isEmpty, let id = try folderID(folder, create: false) {
+                let generation = try value(forKey: "generation") ?? 0
+                var row: OpaquePointer?
+                defer { sqlite3_finalize(row) }
+                try prepare("""
+                    INSERT OR IGNORE INTO file (folder_id, name, size, capture, read, kind, gen, live, cid)
+                    SELECT ?, ?, size, capture, read, kind, ?, live, cid FROM trashed
+                    WHERE path = ? AND size = ?
+                    """, into: &row)
+                var arrival: OpaquePointer?
+                defer { sqlite3_finalize(arrival) }
+                try prepare("""
+                    INSERT OR IGNORE INTO arrival (folder_id, name, size, added)
+                    SELECT ?, ?, size, arrived FROM trashed
+                    WHERE path = ? AND size = ? AND arrived IS NOT NULL
+                    """, into: &arrival)
+                for item in verdict.moved {
+                    let path = folder + "/" + item.name
+                    for statement in [row, arrival] {
+                        sqlite3_reset(statement)
+                        sqlite3_bind_int64(statement, 1, id)
+                        bind(statement, 2, item.name)
+                    }
+                    sqlite3_bind_int64(row, 3, generation)
+                    bind(row, 4, path)
+                    sqlite3_bind_int64(row, 5, item.size)
+                    bind(arrival, 3, path)
+                    sqlite3_bind_int64(arrival, 4, item.size)
+                    guard sqlite3_step(row) == SQLITE_DONE,
+                          sqlite3_step(arrival) == SQLITE_DONE else { throw Failure.write(message) }
+                }
+                try exec("UPDATE folder SET mtime = NULL, child_count = NULL WHERE id = \(id)")
+            }
+            for (table, items) in [("trashed", done), ("trash_intent", all)] where !items.isEmpty {
+                var statement: OpaquePointer?
+                defer { sqlite3_finalize(statement) }
+                try prepare("DELETE FROM \(table) WHERE path = ? AND size = ?", into: &statement)
+                for item in items {
+                    sqlite3_reset(statement)
+                    bind(statement, 1, folder + "/" + item.name)
                     sqlite3_bind_int64(statement, 2, item.size)
                     guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.write(message) }
                 }

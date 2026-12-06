@@ -384,7 +384,9 @@ struct BrowserView: View {
         locate(item)
         // Last, as the heaviest line of the menu. Only ever a file: folder tiles have a
         // menu of their own, which never offers it.
-        if isPile {
+        if KeoTrash.contains(item.path) {
+            Button("Remettre en place", systemImage: "arrow.uturn.backward") { restore(item) }
+        } else if isPile {
             Button("Remettre", systemImage: "arrow.uturn.backward") { putBack([item]) }
         } else {
             Button("Supprimer", systemImage: "trash", role: .destructive) { setAside([item]) }
@@ -396,6 +398,22 @@ struct BrowserView: View {
             guard await PileActions.setAside(items, undoer: undoer) else { return }
             selecting = false
             selection = []
+        }
+    }
+
+    /// Out of Keo's trash, back to the folder its path in the trash names — a still with the
+    /// videos of its name, hidden behind it in this grid. No confirmation: nothing leaves the
+    /// NAS, and what cannot go back stays in the trash, said in the banner.
+    private func restore(_ item: Item) {
+        let siblings = contents.media + contents.documents + Array(contents.companions.values)
+        let files = TrashPlan.restoring(item, among: siblings)
+        guard let first = files.first else { return }
+        let move = TrashPlan.Move(source: (first.path as NSString).deletingLastPathComponent,
+                                  destination: (item.path as NSString).deletingLastPathComponent,
+                                  files: files)
+        Task {
+            await TrashBar.putBack([move], client: client, undoer: undoer)
+            await load()
         }
     }
 

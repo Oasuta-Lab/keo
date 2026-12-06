@@ -57,12 +57,15 @@ final class Undoer: ObservableObject {
         }
     }
 
-    /// Says what just happened, with nothing to undo: a batch moved to Keo's trash is not
-    /// taken back from here. It also empties the stack — a step recorded before the batch
-    /// would bring back into the pile a file that is no longer where it was.
-    func notify(_ label: String) {
+    /// Says what a batch on the NAS just did, with its way back when it has one — « Annuler »
+    /// after a batch into Keo's trash puts the batch back. It empties the stack first: a step
+    /// recorded before the batch would bring back into the pile a file that is no longer
+    /// where it was.
+    func notify(_ label: String, revert: (@Sendable () async -> Void)? = nil) {
         stack.removeAll()
-        banner = Step(label: label, revert: nil)
+        let step = Step(label: label, revert: revert)
+        if revert != nil { stack.append(step) }
+        banner = step
         revision += 1
         hide?.cancel()
         hide = Task { [weak self] in

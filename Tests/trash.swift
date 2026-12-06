@@ -489,6 +489,10 @@ func checkTrashTypesCannotBeForged() {
         let files = try await door.files(in: "/NAS/Photos", token: "t")
         if let folder = try await door.folder(at: "/NAS/Corbeille Keo", token: "t") {
             _ = try await door.move(files, into: folder, token: "t")
+            let trashed = try await door.trashedFiles(in: folder, token: "t")
+            if let first = trashed.first, let home = try await door.originalFolder(of: first, token: "t") {
+                _ = try await door.restore(trashed, to: home, token: "t")
+            }
         }
     }
     """
@@ -498,6 +502,9 @@ func checkTrashTypesCannotBeForged() {
         static let door = TrashTransport(read: ReadOnlyTransport(session: .shared),
                                          base: URL(string: "http://x/")!)
         nonisolated(unsafe) static var folder: TrashFolder!
+        nonisolated(unsafe) static var listed: [ListedFile] = []
+        nonisolated(unsafe) static var trashed: [TrashedFile] = []
+        nonisolated(unsafe) static var home: OriginalFolder!
     }
     """
     try? fixture.write(to: work.appendingPathComponent("fixture.swift"), atomically: true, encoding: .utf8)
@@ -508,10 +515,312 @@ func checkTrashTypesCannotBeForged() {
         "let f = try JSONDecoder().decode(ListedFile.self, from: Data())",
         "let t = try JSONDecoder().decode(TrashFolder.self, from: Data())",
         "let d = FakeDoor.door; try await d.post(.move, 1, token: \"t\")",
-        "let d = FakeDoor.door; _ = try await d.restore([], to: FakeDoor.folder, token: \"t\")",
+        "let d = FakeDoor.door; _ = try await d.restore(FakeDoor.trashed, to: FakeDoor.folder, token: \"t\")",
+        "let d = FakeDoor.door; _ = try await d.restore(FakeDoor.listed, to: FakeDoor.home, token: \"t\")",
+        "let d = FakeDoor.door; _ = try await d.move(FakeDoor.trashed, into: FakeDoor.folder, token: \"t\")",
+        "let d = FakeDoor.door; _ = try await d.move(FakeDoor.listed, into: FakeDoor.home, token: \"t\")",
+        "let f = TrashedFile(path: \"/NAS/a.jpg\", name: \"a.jpg\", size: 1, original: \"/NAS/Photos/a.jpg\", boxPath: \"x\")",
+        "let o = OriginalFolder(path: \"/NAS/Photos\", boxPath: \"L05BUy9QaG90b3M=\")",
+        "let f = try JSONDecoder().decode(TrashedFile.self, from: Data())",
+        "let o = try JSONDecoder().decode(OriginalFolder.self, from: Data())",
     ]
     for forgery in forgeries {
         assert(!compiles("func forge() async throws {\n    \(forgery)\n}"), "ceci ne doit pas compiler : \(forgery)")
     }
-    print("ok — corbeille : ListedFile et TrashFolder ne se fabriquent pas à la main")
+    print("ok — corbeille : ListedFile, TrashFolder, TrashedFile et OriginalFolder ne se fabriquent pas à la main")
+}
+
+/// The way back out of Keo's trash: the path it came from read in the trash itself, the door's
+/// two new types and its one new gesture, the memory that lets a file come home without being
+/// read again, and the journal in that direction too.
+func checkTrashRestore() async throws {
+    func file(_ path: String, mime: String = "image/heic", size: Int64 = 3_000,
+              cid: String? = nil) -> Item {
+        var item = Item(path: path, name: (path as NSString).lastPathComponent, isDirectory: false,
+                        size: size, modified: nil, mimeType: mime)
+        item.contentID = cid
+        return item
+    }
+    let mov = "video/quicktime"
+    let lot = "2026-12-06 11h42"
+    let trash = "/NAS/Corbeille Keo/" + lot
+
+    // --- The path back, read in the trash ---------------------------------------------------
+    assert(KeoTrash.original(of: trash + "/Perso/Photos/a.jpg") == "/NAS/Perso/Photos/a.jpg")
+    assert(KeoTrash.original(of: trash + "/vrac.txt") == "/NAS/vrac.txt",
+           "un fichier de la racine du volume revient à la racine")
+    for nowhere in ["/NAS/Corbeille Keo/a.jpg", trash, "/NAS/Corbeille Keo", "/NAS/Perso/a.jpg",
+                    "/NAS/Corbeille Keo/../Perso/a.jpg"] {
+        assert(KeoTrash.original(of: nowhere) == nil, "« \(nowhere) » n'a pas d'origine")
+    }
+    for source in ["/NAS", "/NAS/Perso", "/NAS/Perso/Photos Julien/2024"] {
+        let there = TrashPlan.destination(for: source, batch: lot)! + "/x.jpg"
+        assert(KeoTrash.original(of: there) == source + "/x.jpg",
+               "l'aller et le retour se répondent — \(source)")
+    }
+
+    // --- What « Remettre en place » takes ----------------------------------------------------
+    let shelf = trash + "/Perso"
+    let still = file(shelf + "/IMG_7.HEIC")
+    let clip = file(shelf + "/IMG_7.mov", mime: mov, size: 2_000)
+    let stranger = file(shelf + "/IMG_8.MOV", mime: mov, size: 2_100)
+    let elsewhere = file(trash + "/Autre/IMG_7.MOV", mime: mov, size: 2_200)
+    let back = TrashPlan.restoring(still, among: [still, clip, stranger, elsewhere])
+    assert(back.map(\.path) == ["/NAS/Perso/IMG_7.HEIC", "/NAS/Perso/IMG_7.mov"],
+           "la photo revient avec la vidéo de son nom, du même dossier, rien d'autre — \(back.map(\.path))")
+    assert(TrashPlan.restoring(clip, among: [still, clip]).map(\.name) == ["IMG_7.mov"],
+           "une vidéo seule n'emmène pas la photo")
+    assert(TrashPlan.restoring(file("/NAS/Perso/IMG_7.HEIC"), among: []).isEmpty,
+           "hors de la corbeille, rien à remettre")
+
+    // --- Words ------------------------------------------------------------------------------
+    assert(TrashPlan.restored(moved: 3, taken: 0, homeless: 0, stayed: 0, vanished: 0)
+           == "3 fichiers remis en place")
+    assert(TrashPlan.restored(moved: 1, taken: 1, homeless: 2, stayed: 0, vanished: 1)
+           == "1 fichier remis en place · 1 resté dans la corbeille : la place est prise · "
+           + "2 restés dans la corbeille : le dossier n'existe plus · 1 introuvable")
+    assert(TrashPlan.restored(moved: 0, taken: 1, homeless: 0, stayed: 0, vanished: 0)
+           == "1 resté dans la corbeille : la place est prise", "rien remis : on ne dit que la raison")
+    var back2 = TrashBatch.Outcome(direction: .fromTrash)
+    back2.moved = [still]
+    back2.taken = [clip]
+    assert(back2.summary == "1 fichier remis en place · 1 resté dans la corbeille : la place est prise",
+           "— \(back2.summary)")
+
+    // --- The door: two types from the box, one gesture, one end in the trash ---------------
+    let door = FakeBox.transport()
+    let photosTrash = trash + "/Keo-test"
+    FakeBox.state.reset { _, path in
+        switch decodedRoute(path) {
+        case "fs/ls/ " + photosTrash:
+            return (200, boxListing([boxEntry(photosTrash + "/IMG_1.HEIC", size: 3_000),
+                                     boxEntry(photosTrash + "/IMG_1.MOV", size: 2_000),
+                                     boxEntry(photosTrash + "/sous-dossier", type: "dir"),
+                                     boxEntry(photosTrash + "/lien.jpg", size: 9, link: true)]))
+        case "fs/ls/ " + trash:
+            return (200, boxListing([boxEntry(trash + "/Keo-test", type: "dir")]))
+        case "fs/info/ " + photosTrash:
+            return (200, "{\"success\":true,\"result\":" + boxEntry(photosTrash, type: "dir") + "}")
+        case "fs/info/ " + trash:
+            return (200, "{\"success\":true,\"result\":" + boxEntry(trash, type: "dir") + "}")
+        case "fs/info/ /NAS/Keo-test":
+            return (200, "{\"success\":true,\"result\":" + boxEntry("/NAS/Keo-test", type: "dir") + "}")
+        case "fs/mv/":
+            return (200, "{\"success\":true,\"result\":{\"id\":58}}")
+        default:
+            return (404, "{\"success\":false,\"error_code\":\"path_not_found\",\"msg\":\"\"}")
+        }
+    }
+    guard let folder = try await door.folder(at: photosTrash, token: "t") else {
+        assertionFailure("le dossier de la corbeille doit être confirmé")
+        return
+    }
+    let trashed = try await door.trashedFiles(in: folder, token: "t")
+    assert(trashed.map(\.name) == ["IMG_1.HEIC", "IMG_1.MOV"],
+           "ni dossier ni lien ne deviennent un TrashedFile — \(trashed.map(\.name))")
+    assert(trashed.allSatisfy { $0.originalFolder == "/NAS/Keo-test" }, "— \(trashed.map(\.original))")
+    let batchFolder = try await door.folder(at: trash, token: "t")!
+    let loose = try await door.trashedFiles(in: batchFolder, token: "t")
+    assert(loose.isEmpty, "un dossier de lot ne rend pas de fichier à remettre")
+
+    guard let home = try await door.originalFolder(of: trashed[0], token: "t") else {
+        assertionFailure("le dossier d'origine existe : il doit être confirmé")
+        return
+    }
+    assert(home.path == "/NAS/Keo-test")
+    let task = try await door.restore(trashed, to: home, token: "t")
+    assert(task.value == 58)
+    let move = FakeBox.state.seen.last!
+    assert(move.method == "POST" && move.path == "fs/mv/")
+    assert(move.body?["mode"] as? String == "skip", "le retour est en « skip » aussi")
+    assert(move.body?["files"] as? [String] == trashed.map { b64($0.path) },
+           "les fichiers partent de la corbeille, tels que fs/ls les a rendus")
+    assert(move.body?["dst"] as? String == b64("/NAS/Keo-test"), "ils reviennent à leur dossier d'origine")
+    assert(Set(move.body?.keys.map { $0 } ?? []) == ["files", "dst", "mode"], "aucun autre champ")
+
+    // The folder the file came from is gone: nil, never created.
+    FakeBox.state.reset { _, _ in (404, "{\"success\":false,\"error_code\":\"path_not_found\",\"msg\":\"\"}") }
+    let gone = try await door.originalFolder(of: trashed[0], token: "t")
+    assert(gone == nil, "un dossier d'origine disparu n'est pas une erreur, c'est rien")
+    assert(FakeBox.state.seen.allSatisfy { $0.method == "GET" }, "et rien ne le recrée")
+
+    // Another file's folder is not this one's origin, and is refused before any request.
+    FakeBox.state.reset { _, path in
+        switch decodedRoute(path) {
+        case "fs/ls/ " + trash + "/Autre":
+            return (200, boxListing([boxEntry(trash + "/Autre/b.pdf", size: 5)]))
+        case "fs/info/ " + trash + "/Autre":
+            return (200, "{\"success\":true,\"result\":" + boxEntry(trash + "/Autre", type: "dir") + "}")
+        default: return (404, "{\"success\":false,\"error_code\":\"path_not_found\",\"msg\":\"\"}")
+        }
+    }
+    let other = try await door.trashedFiles(in: try await door.folder(at: trash + "/Autre", token: "t")!,
+                                            token: "t")
+    let quiet = FakeBox.state.seen.count
+    do {
+        _ = try await door.restore(trashed + other, to: home, token: "t")
+        assertionFailure("un lot mêlé ne repart pas")
+    } catch let refusal as TrashRefusal {
+        assert(refusal == .notItsOrigin("/NAS/Keo-test"), "— \(refusal)")
+    }
+    do {
+        _ = try await door.restore([], to: home, token: "t")
+        assertionFailure("un retour vide ne part pas")
+    } catch is TrashRefusal {}
+    assert(FakeBox.state.seen.count == quiet, "refusé avant tout appel")
+
+    // An origin inside the trash cannot be one.
+    FakeBox.state.reset { _, path in
+        switch decodedRoute(path) {
+        case "fs/info/ " + trash + "/Corbeille Keo":
+            return (200, "{\"success\":true,\"result\":" + boxEntry(trash + "/Corbeille Keo", type: "dir") + "}")
+        case "fs/ls/ " + trash + "/Corbeille Keo/x":
+            return (200, boxListing([boxEntry(trash + "/Corbeille Keo/x/c.jpg", size: 1)]))
+        case "fs/info/ " + trash + "/Corbeille Keo/x":
+            return (200, "{\"success\":true,\"result\":" + boxEntry(trash + "/Corbeille Keo/x", type: "dir") + "}")
+        case "fs/info/ /NAS/Corbeille Keo/x":
+            return (200, "{\"success\":true,\"result\":" + boxEntry("/NAS/Corbeille Keo/x", type: "dir") + "}")
+        default: return (404, "{\"success\":false,\"error_code\":\"path_not_found\",\"msg\":\"\"}")
+        }
+    }
+    let nested = try await door.trashedFiles(in: try await door.folder(at: trash + "/Corbeille Keo/x", token: "t")!,
+                                             token: "t")
+    assert(nested.first?.originalFolder == "/NAS/Corbeille Keo/x", "le décor : une origine dans la corbeille")
+    do {
+        _ = try await door.originalFolder(of: nested[0], token: "t")
+        assertionFailure("une origine dans la corbeille ne devient pas un OriginalFolder")
+    } catch let refusal as TrashRefusal {
+        assert(refusal == .notAFolder("/NAS/Corbeille Keo/x"), "— \(refusal)")
+    }
+
+    // --- Before the way back: same file, free place, byte for byte ------------------------
+    let photos = "/NAS/Keo-test"
+    let heic = file(photos + "/IMG_1.HEIC", size: 3_000)
+    let movie = file(photos + "/IMG_1.MOV", mime: mov, size: 2_000)
+    let changed = file(photos + "/IMG_1.MOV", mime: mov, size: 9_999)
+    let fresh = TrashPlan.stillInTrash([heic, changed], from: photos, in: trashed)
+    assert(fresh.kept.map(\.item) == [heic] && fresh.changed == [changed],
+           "ce que la corbeille ne montre plus à l'identique ne repart pas")
+    let wrongHome = TrashPlan.stillInTrash([heic], from: "/NAS/Ailleurs", in: trashed)
+    assert(wrongHome.kept.isEmpty, "un fichier ne revient que vers le dossier que son chemin nomme")
+
+    let composed = "\u{00E9}t\u{00E9}.jpg"
+    let decomposed = "e\u{0301}te\u{0301}.jpg"
+    FakeBox.state.reset { _, path in
+        decodedRoute(path) == "fs/ls/ " + photos
+            ? (200, boxListing([boxEntry(photos + "/IMG_1.MOV", size: 1), boxEntry(photos + "/" + composed, size: 1)]))
+            : (404, "{\"success\":false,\"error_code\":\"path_not_found\",\"msg\":\"\"}")
+    }
+    let occupied = try await door.files(in: photos, token: "t")
+    let places = TrashPlan.freePlaces([heic, movie, file(photos + "/" + decomposed, size: 1)],
+                                      name: \.name, in: occupied)
+    assert(places.free.map(\.name) == ["IMG_1.HEIC", decomposed] && places.taken == [movie],
+           "la place est prise par le même nom, octet pour octet, quelle que soit la taille — "
+           + "\(places.free.map(\.name)) / \(places.taken.map(\.name))")
+
+    // --- The index on the real SQLite: out, then home again -------------------------------
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("keo-restore-\(ProcessInfo.processInfo.processIdentifier)")
+    try? FileManager.default.removeItem(at: directory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let shot = Date(timeIntervalSince1970: 1_600_000_000)
+    let stamp = FolderStamp.Completion(modified: Date(timeIntervalSince1970: 1_700_000_000),
+                                       childCount: 2, mediaCount: 2, bytes: 5_000)
+    let liveHeic = file(photos + "/IMG_1.HEIC", size: 3_000, cid: "LIVE-R")
+    let liveMov = file(photos + "/IMG_1.MOV", mime: mov, size: 2_000, cid: "LIVE-R")
+    let destination = TrashPlan.destination(for: photos, batch: lot)!
+    let earlier = Date().timeIntervalSince1970 - 60
+    do {
+        let store = IndexStore(directory: directory)
+        let generation = try await store.beginGeneration()
+        try await store.commit([(liveMov, shot)], in: photos, generation: generation, stamp: stamp)
+        try await store.commit([(liveHeic, shot)], in: photos, generation: generation, stamp: stamp)
+        try await store.markLivePairs(in: photos)
+        let arrived = try await store.arrivalsSince(0)
+        assert(arrived == 1, "le décor : la photo est une arrivée — \(arrived)")
+        try await store.discard([liveHeic])
+        try await store.setFavourite([liveHeic], true)
+
+        try await store.settleTrash(TrashPlan.Verdict(moved: [liveHeic, liveMov]), source: photos)
+        let emptied = try await store.listing(photos)
+        assert(emptied.isEmpty, "le décor : les deux sont partis de l'index — \(emptied.map(\.name))")
+
+        // « Annuler » journals the way back, then the app dies before settling.
+        try await store.recordTrashIntent([liveHeic, liveMov], source: destination,
+                                          destination: photos, batch: lot,
+                                          direction: .fromTrash, at: earlier)
+    }
+
+    let relaunched = IndexStore(directory: directory)
+    let launch = Date().timeIntervalSince1970
+    let pending = try await relaunched.trashIntents(before: launch)
+    assert(pending.count == 2 && pending.allSatisfy { $0.direction == .fromTrash
+                                                       && $0.source == destination
+                                                       && $0.destination == photos },
+           "le journal se souvient du sens — \(pending.map(\.direction))")
+
+    // What the box shows after the kill: the photo is home, the video's place was taken.
+    let homeAfter: [ListedFile]
+    let trashAfter: [ListedFile]
+    FakeBox.state.reset { _, path in
+        switch decodedRoute(path) {
+        case "fs/ls/ " + photos: return (200, boxListing([boxEntry(photos + "/IMG_1.HEIC", size: 3_000)]))
+        case "fs/ls/ " + destination: return (200, boxListing([boxEntry(destination + "/IMG_1.MOV", size: 2_000)]))
+        default: return (404, "{\"success\":false,\"error_code\":\"path_not_found\",\"msg\":\"\"}")
+        }
+    }
+    homeAfter = try await door.files(in: photos, token: "t")
+    trashAfter = try await door.files(in: destination, token: "t")
+    let verdict = TrashPlan.verdict(for: pending.map(\.file), source: trashAfter, destination: homeAfter)
+    assert(verdict.moved.map(\.name) == ["IMG_1.HEIC"] && verdict.stayed.map(\.name) == ["IMG_1.MOV"],
+           "même verdict dans l'autre sens : source = corbeille, destination = origine")
+
+    let revision = try await relaunched.discardRevision()
+    let before = Date().timeIntervalSince1970
+    try await relaunched.settleRestore(verdict, into: photos)
+
+    let index = try await relaunched.listing(photos)
+    assert(index.map(\.name) == ["IMG_1.HEIC"], "la photo revenue retrouve sa ligne — \(index.map(\.name))")
+    let row = index.first
+    assert(row?.captureDate == shot, "sa date de prise de vue revient sans relecture — \(String(describing: row?.captureDate))")
+    assert(row?.contentID == "LIVE-R", "son identifiant Live revient aussi")
+    let newArrivals = try await relaunched.arrivalsSince(before)
+    let allArrivals = try await relaunched.arrivalsSince(0)
+    assert(newArrivals == 0 && allArrivals == 1,
+           "l'arrivée revient avec sa date d'origine, pas en tête de « Derniers ajouts » — \(newArrivals)/\(allArrivals)")
+    let pile = try await relaunched.discards()
+    assert(pile.isEmpty, "remettre en place ne remet pas dans la pile")
+    let favourites = try await relaunched.favourites()
+    assert(favourites.contains { $0.path == liveHeic.path }, "le favori retrouve sa photo")
+    let unchanged = try await relaunched.isUnchanged(photos, modified: stamp.modified, childCount: 2)
+    assert(!unchanged, "le dossier perd son tampon : la prochaine passe le relit")
+    let moved = try await relaunched.discardRevision()
+    assert(moved > revision, "la révision bouge : widget et rappels suivent")
+    let journal = try await relaunched.trashIntents()
+    assert(journal.isEmpty, "le journal du retour est soldé — \(journal.map(\.file.name))")
+
+    // The video stayed in the trash: its memory too, for a later try once the place is free.
+    try await relaunched.settleRestore(TrashPlan.Verdict(moved: [liveMov]), into: photos)
+    let both = try await relaunched.listing(photos)
+    assert(Set(both.map(\.name)) == ["IMG_1.HEIC", "IMG_1.MOV"],
+           "restée dans la corbeille, la vidéo gardait sa mémoire — \(both.map(\.name))")
+    let video = both.first { $0.name == "IMG_1.MOV" }
+    assert(video?.captureDate == shot, "— \(String(describing: video?.captureDate))")
+
+    // A file Keo has no memory of — put there from the Finder — is left to the next pass.
+    let stranger2 = file(photos + "/du-finder.jpg", mime: "image/jpeg", size: 77)
+    try await relaunched.settleRestore(TrashPlan.Verdict(moved: [stranger2]), into: photos)
+    let after = try await relaunched.listing(photos)
+    assert(!after.contains { $0.name == "du-finder.jpg" }, "sans mémoire, rien n'est inventé dans l'index")
+
+    // Settling twice changes nothing.
+    try await relaunched.settleRestore(verdict, into: photos)
+    let again = try await relaunched.listing(photos)
+    let arrivalsAgain = try await relaunched.arrivalsSince(0)
+    assert(again.count == 2 && arrivalsAgain == 1, "solder deux fois ne double rien")
+
+    print("ok — corbeille, retour : chemin d'origine, types et geste de la porte, place prise, "
+        + "dossier disparu, mémoire de l'index, arrivée datée d'origine, journal et reprise")
 }

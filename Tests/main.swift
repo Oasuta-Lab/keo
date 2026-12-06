@@ -69,7 +69,9 @@ func trashDoorViolations(_ sources: [ScannedSource]) -> [String] {
             for route in doorRoutes where code.contains(route) {
                 violations.append("\(name) appelle \(route) hors de \(door)")
             }
-            for type in ["extension ListedFile", "extension TrashFolder"] where code.contains(type) {
+            for type in ["extension ListedFile", "extension TrashFolder", "extension TrashedFile",
+                         "extension OriginalFolder", "extension TrashTransport"]
+            where code.contains(type) {
                 violations.append("\(name) étend un type de la porte : \(type)")
             }
         }
@@ -99,8 +101,36 @@ func trashDoorViolations(_ sources: [ScannedSource]) -> [String] {
             violations.append("\(door) doit fixer un seul mode, « skip »")
         }
         let inits = code.split(separator: "\n").filter { $0.contains("init(") || $0.contains("init?(") }
-        if inits.count != 2 || !inits.allSatisfy({ $0.contains("fileprivate init?(_ entry: BoxEntry)") }) {
-            violations.append("\(door) : ListedFile et TrashFolder ne se construisent que depuis la box")
+        if inits.count != 4 || !inits.allSatisfy({ $0.contains("fileprivate init?(_ entry: BoxEntry)") }) {
+            violations.append("\(door) : ListedFile, TrashFolder, TrashedFile et OriginalFolder "
+                              + "ne se construisent que depuis la box")
+        }
+        // Every move has one end in the trash, and the types say which: what a fresh listing
+        // shows goes *into* a folder of the trash, what a listing of the trash shows goes back
+        // to the folder its path names. Any other pairing — or a third move — is refused.
+        let allowedMoves = ["(_ files: [ListedFile], into folder: TrashFolder, token: String)",
+                            "(_ files: [TrashedFile], to folder: OriginalFolder, token: String)"]
+        let functions = code.components(separatedBy: "func ").dropFirst()
+        let moving = functions.filter { $0.contains("send(.move") }
+        let signatures = moving.compactMap { body -> String? in
+            guard let open = body.firstIndex(of: "("), let close = body.firstIndex(of: ")") else { return nil }
+            return String(body[open...close])
+        }
+        if code.components(separatedBy: "send(.move").count - 1 != 2 || signatures.sorted() != allowedMoves.sorted() {
+            violations.append("\(door) : un déplacement doit aller d'un ListedFile vers un TrashFolder, "
+                              + "ou d'un TrashedFile vers son OriginalFolder, trouvé : \(signatures)")
+        }
+        if !code.contains("notItsOrigin") {
+            violations.append("\(door) : restore doit refuser un dossier qui n'est pas l'origine du fichier")
+        }
+        for (type, guardCall) in [("struct TrashFolder", "KeoTrash.contains(path)"),
+                                  ("struct TrashedFile", "KeoTrash.original(of: path)"),
+                                  ("struct OriginalFolder", "!KeoTrash.contains(path)")] {
+            let body = code.components(separatedBy: type).dropFirst().first?
+                .components(separatedBy: "\n}").first ?? ""
+            if !body.contains(guardCall) {
+                violations.append("\(door) : \(type) doit vérifier \(guardCall)")
+            }
         }
     }
 
@@ -170,6 +200,28 @@ func checkKeoOnlyMovesToItsTrash() {
                          ("Put.swift", "m = \"PUT\""), ("Patch.swift", "m = \"PATCH\"")] {
         assert(!breaking(name, code).isEmpty, "\(name) doit faire échouer le check")
     }
+    assert(!patched { $0.replacingOccurrences(of: "[TrashedFile], to folder: OriginalFolder",
+                                              with: "[ListedFile], to folder: OriginalFolder") }.isEmpty,
+           "un retour qui part d'un fichier hors de la corbeille doit faire échouer le check")
+    assert(!patched { $0.replacingOccurrences(of: "[TrashedFile], to folder: OriginalFolder",
+                                              with: "[TrashedFile], to folder: TrashFolder") }.isEmpty,
+           "un retour qui reste dans la corbeille doit faire échouer le check")
+    assert(!patched { $0 + "\nfunc shuffle() async throws { try await send(.move, 1, token: \"t\") }" }.isEmpty,
+           "un troisième déplacement dans la porte doit faire échouer le check")
+    assert(!patched { $0.replacingOccurrences(of: "let original = KeoTrash.original(of: path)",
+                                              with: "let original = Optional(path)") }.isEmpty,
+           "un TrashedFile qui ne vient pas de la corbeille doit faire échouer le check")
+    assert(!patched { $0.replacingOccurrences(of: "!KeoTrash.contains(path),", with: "") }.isEmpty,
+           "un OriginalFolder dans la corbeille doit faire échouer le check")
+    assert(!patched { $0.replacingOccurrences(of: "throw TrashRefusal.notItsOrigin(folder.path)",
+                                              with: "throw TrashRefusal.nothingToMove")
+                         .replacingOccurrences(of: "case notItsOrigin", with: "case other")
+                         .replacingOccurrences(of: "case .notItsOrigin", with: "case .other") }.isEmpty,
+           "un retour qui accepte n'importe quel dossier doit faire échouer le check")
+    assert(!patched { $0 + "\nstruct Loose { init(path: String) {} }" }.isEmpty,
+           "un cinquième constructeur dans la porte doit faire échouer le check")
+    assert(!breaking("Widen.swift", "extension TrashedFile { init(p: String) {} }").isEmpty,
+           "étendre TrashedFile hors de la porte doit faire échouer le check")
     for mode in ["overwrite", "both", "recent"] {
         assert(!patched { $0.replacingOccurrences(of: "\"skip\"", with: "\"\(mode)\"") }.isEmpty,
                "le mode \(mode) doit faire échouer le check")
@@ -853,6 +905,7 @@ try await checkMigration()
 try await checkFavourites()
 try await checkDiscardPile()
 try await checkTrash()
+try await checkTrashRestore()
 checkTrashTypesCannotBeForged()
 try await checkSearch()
 try await checkNotes()

@@ -25,13 +25,41 @@ actor TrashBatch {
         var unsettled = 0
         /// Why the batch stopped before its last folder, once something had already moved.
         var stopped: String?
+        /// The way back: left in the trash because their name is taken again in the folder
+        /// they came from.
+        var taken: [Item] = []
+        /// The way back: left in the trash because the folder they came from is gone, and
+        /// Keo never creates a folder outside its trash.
+        var homeless: [Item] = []
+        /// What actually reached its destination, folder by folder — what « Annuler » puts back.
+        var placed: [TrashPlan.Move] = []
+        var direction: TrashIntent.Direction = .toTrash
 
         var summary: String {
-            if moved.isEmpty, stayed.isEmpty, vanished.isEmpty, changed.isEmpty, unsettled > 0 {
+            if moved.isEmpty, stayed.isEmpty, vanished.isEmpty, changed.isEmpty, taken.isEmpty,
+               homeless.isEmpty, unsettled > 0 {
                 return "Lot à vérifier au prochain lancement"
             }
-            return TrashPlan.outcome(moved: moved.count, stayed: stayed.count + changed.count,
-                                     vanished: vanished.count)
+            switch direction {
+            case .toTrash:
+                return TrashPlan.outcome(moved: moved.count, stayed: stayed.count + changed.count,
+                                         vanished: vanished.count)
+            case .fromTrash:
+                return TrashPlan.restored(moved: moved.count, taken: taken.count,
+                                          homeless: homeless.count, stayed: stayed.count,
+                                          vanished: vanished.count + changed.count)
+            }
+        }
+
+        fileprivate mutating func add(_ verdict: TrashPlan.Verdict, source: String,
+                                      destination: String) {
+            moved += verdict.moved
+            stayed += verdict.stayed
+            vanished += verdict.vanished
+            if !verdict.moved.isEmpty {
+                placed.append(TrashPlan.Move(source: source, destination: destination,
+                                             files: verdict.moved))
+            }
         }
     }
 
@@ -59,7 +87,7 @@ actor TrashBatch {
         busy = true
         defer { busy = false }
 
-        var outcome = Outcome()
+        var outcome = Outcome(direction: .toTrash)
         var confirmed: [String: TrashFolder] = [:]
         log("trash batch=\(plan.batch) moves=\(plan.moves.count) files=\(plan.fileCount)")
 
@@ -129,9 +157,7 @@ actor TrashBatch {
                 if let failure { throw failure }
                 return
             }
-            outcome.moved += verdict.moved
-            outcome.stayed += verdict.stayed
-            outcome.vanished += verdict.vanished
+            outcome.add(verdict, source: move.source, destination: move.destination)
             log("trash settled source=\(move.source) moved=\(verdict.moved.count) "
                 + "stayed=\(verdict.stayed.count) vanished=\(verdict.vanished.count)")
         } else {
@@ -148,9 +174,107 @@ actor TrashBatch {
         return unfinished.contains(destination)
     }
 
-    /// Settles what a previous launch wrote in the journal and never closed: two listings per
-    /// move, and the same verdict as a batch that ran to the end. Nothing is moved again — a
-    /// file still in its folder simply stays in the pile.
+    /// Puts back into the folders they came from the files of moves that reached the trash.
+    /// Each `Move` is one as the batch made it — `source` the folder of origin, `destination`
+    /// the folder of the trash — and `files` carry their path of origin.
+    ///
+    /// The same order as the way in, and the same distrust:
+    /// 1. a fresh listing of the folder of the trash — only what it shows, with the same name
+    ///    and size, and a path leading back to that very folder, goes back;
+    /// 2. the folder of origin confirmed by `fs/info` — a folder that is gone is never
+    ///    recreated, the files stay in the trash and Keo says so;
+    /// 3. a listing of that folder: a name taken again is not even asked for;
+    /// 4. the intention, in SQLite, before the request;
+    /// 5. one `fs/mv` in "skip" mode, followed to the end, and the verdict from two fresh
+    ///    listings.
+    func restore(_ moves: [TrashPlan.Move], client: FreeboxClient, store: IndexStore = .shared,
+                 log: @Sendable (String) -> Void = { _ in }) async throws -> Outcome {
+        guard !busy else { throw Failure.busy }
+        busy = true
+        defer { busy = false }
+
+        var outcome = Outcome(direction: .fromTrash)
+        log("restore moves=\(moves.count) files=\(moves.reduce(0) { $0 + $1.files.count })")
+        for move in moves {
+            do {
+                try await bringBack(move, client: client, store: store, into: &outcome, log: log)
+            } catch {
+                guard !outcome.moved.isEmpty || outcome.unsettled > 0 else { throw error }
+                outcome.stopped = error.localizedDescription
+                break
+            }
+        }
+        return outcome
+    }
+
+    private func bringBack(_ move: TrashPlan.Move, client: FreeboxClient, store: IndexStore,
+                           into outcome: inout Outcome,
+                           log: @Sendable (String) -> Void) async throws {
+        guard let shelf = try await client.trashFolder(at: move.destination) else {
+            outcome.changed += move.files
+            log("restore trash folder gone path=\(move.destination)")
+            return
+        }
+        let listed = try await client.trashedFiles(in: shelf)
+        let fresh = TrashPlan.stillInTrash(move.files, from: move.source, in: listed)
+        outcome.changed += fresh.changed
+        guard let first = fresh.kept.first else { return }
+
+        guard let home = try await client.originalFolder(of: first.trashed) else {
+            outcome.homeless += fresh.kept.map(\.item)
+            log("restore origin gone path=\(move.source)")
+            return
+        }
+        let places = TrashPlan.freePlaces(fresh.kept, name: \.item.name,
+                                          in: try await client.trashListing(of: home.path))
+        outcome.taken += places.taken.map(\.item)
+        log("restore source=\(move.destination) listed=\(listed.count) "
+            + "kept=\(places.free.count) taken=\(places.taken.map(\.item.name)) "
+            + "changed=\(fresh.changed.map(\.name))")
+        guard !places.free.isEmpty else { return }
+
+        let files = places.free.map(\.item)
+        try await store.recordTrashIntent(files, source: move.destination,
+                                          destination: move.source,
+                                          batch: (move.destination as NSString).lastPathComponent,
+                                          direction: .fromTrash)
+        var failure: Error?
+        var finished = false
+        do {
+            let task = try await client.restoreFromTrash(places.free.map(\.trashed), to: home)
+            let last = await follow(task, client: client)
+            finished = last?.isOver == true
+            log("restore mv task=\(task.value) state=\(last?.state ?? "?") "
+                + "error=\(last?.error ?? "-")")
+        } catch {
+            failure = error
+            log("restore move FAILED source=\(move.destination) error=\(error)")
+        }
+
+        let pending = finished ? false : await stillPending(move.source, client: client)
+        if !pending, let verdict = await look(files, source: move.destination,
+                                              destination: move.source, client: client) {
+            do {
+                try await store.settleRestore(verdict, into: move.source)
+            } catch {
+                outcome.unsettled += 1
+                log("restore settle FAILED source=\(move.destination) error=\(error)")
+                if let failure { throw failure }
+                return
+            }
+            outcome.add(verdict, source: move.destination, destination: move.source)
+            log("restore settled into=\(move.source) moved=\(verdict.moved.count) "
+                + "stayed=\(verdict.stayed.count) vanished=\(verdict.vanished.count)")
+        } else {
+            outcome.unsettled += 1
+            log("restore unsettled into=\(move.source) pending=\(pending)")
+        }
+        if let failure { throw failure }
+    }
+
+    /// Settles what a previous launch wrote in the journal and never closed, whichever way it
+    /// was going: two listings per move, and the same verdict as a batch that ran to the end.
+    /// Nothing is moved again — a file still where it started simply stays there.
     @discardableResult
     func resume(client: FreeboxClient, store: IndexStore = .shared,
                 log: @Sendable (String) -> Void = { _ in }) async -> Outcome? {
@@ -165,19 +289,31 @@ actor TrashBatch {
             return nil
         }
         var groups: [String: [TrashIntent]] = [:]
-        for intent in intents { groups[intent.source + "\n" + intent.destination, default: []].append(intent) }
+        for intent in intents {
+            groups["\(intent.direction.rawValue)\n\(intent.source)\n\(intent.destination)",
+                   default: []].append(intent)
+        }
+        var directions: Set<Int> = []
         for key in groups.keys.sorted() {
             guard let group = groups[key], let first = group.first else { continue }
             let files = group.map(\.file)
-            guard !unfinished.contains(first.destination), let verdict = await look(files, source: first.source,
+            guard !unfinished.contains(first.destination),
+                  let verdict = await look(files, source: first.source,
                                            destination: first.destination, client: client) else {
                 outcome.unsettled += 1
                 continue
             }
-            try? await store.settleTrash(verdict, source: first.source)
-            outcome.moved += verdict.moved
-            outcome.stayed += verdict.stayed
-            outcome.vanished += verdict.vanished
+            switch first.direction {
+            case .toTrash: try? await store.settleTrash(verdict, source: first.source)
+            case .fromTrash: try? await store.settleRestore(verdict, into: first.destination)
+            }
+            directions.insert(first.direction.rawValue)
+            outcome.add(verdict, source: first.source, destination: first.destination)
+        }
+        // Both ways at once only after two kills in a row; the banner then speaks of the way
+        // back, the one the owner asked for last.
+        if directions.contains(TrashIntent.Direction.fromTrash.rawValue) {
+            outcome.direction = .fromTrash
         }
         log("trash resumed intents=\(intents.count) moved=\(outcome.moved.count) "
             + "stayed=\(outcome.stayed.count) vanished=\(outcome.vanished.count) "

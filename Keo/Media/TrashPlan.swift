@@ -149,6 +149,74 @@ struct TrashPlan: Sendable, Equatable {
         return (kept, changed)
     }
 
+    /// The way back for files of a batch, as the trash shows them right now: what is still
+    /// there exactly as it left — same name byte for byte, same size, and a path in the trash
+    /// that leads back to the folder it came from — and what is not, which is never moved.
+    static func stillInTrash(_ files: [Item], from source: String, in listing: [TrashedFile])
+        -> (kept: [(item: Item, trashed: TrashedFile)], changed: [Item]) {
+        var byKey: [Identity: TrashedFile] = [:]
+        for file in listing where file.originalFolder == source {
+            byKey[Identity(file.name, file.size)] = file
+        }
+        var kept: [(item: Item, trashed: TrashedFile)] = []
+        var changed: [Item] = []
+        for item in files {
+            if let trashed = byKey[Identity(item.name, item.size)] {
+                kept.append((item, trashed))
+            } else {
+                changed.append(item)
+            }
+        }
+        return (kept, changed)
+    }
+
+    /// Splits what is about to go back between what can, and what would land on a name the
+    /// original folder already holds again. "skip" would leave those in the trash anyway;
+    /// knowing it beforehand is what lets Keo say why. Byte for byte again: a composed and a
+    /// decomposed « é.jpg » are two names, and the box would take the one back.
+    static func freePlaces<T>(_ files: [T], name: (T) -> String, in folder: [ListedFile])
+        -> (free: [T], taken: [T]) {
+        let occupied = Set(folder.map { Array($0.name.utf8) })
+        var free: [T] = []
+        var taken: [T] = []
+        for file in files {
+            if occupied.contains(Array(name(file).utf8)) {
+                taken.append(file)
+            } else {
+                free.append(file)
+            }
+        }
+        return (free, taken)
+    }
+
+    /// What « Remettre en place » takes back for one file seen in the trash: the file, plus
+    /// the videos of its name in the same folder of the trash when it is a still. Each one
+    /// carries the path it came from.
+    ///
+    /// Looser than the way in, on purpose. Going in, a video wrongly taken along would leave
+    /// its folder; coming back, every file of that folder of the trash came from the same
+    /// place, so the worst a homonymous video can do is go home too. And the trash is out of
+    /// the index: its Live identifiers were never read, so the strict rule would never match.
+    static func restoring(_ file: Item, among siblings: [Item]) -> [Item] {
+        guard let original = KeoTrash.original(of: file.path) else { return [] }
+        let folder = (original as NSString).deletingLastPathComponent
+        let back = { (item: Item) in
+            Item(path: folder + "/" + item.name, name: item.name, isDirectory: false,
+                 size: item.size, modified: item.modified, mimeType: item.mimeType,
+                 captureDate: item.captureDate)
+        }
+        var taken = [back(file)]
+        let here = (file.path as NSString).deletingLastPathComponent
+        let key = LivePhotos.key(file.name)
+        if file.kind == .image {
+            taken += siblings.filter {
+                $0.kind == .video && ($0.path as NSString).deletingLastPathComponent == here
+                    && LivePhotos.key($0.name) == key
+            }.sorted { $0.name < $1.name }.map(back)
+        }
+        return taken
+    }
+
     /// The verdict on each file of a move, from what the box shows **afterwards** — never from
     /// the answer to the request. A dropped connection after the move, a task that said
     /// "failed" halfway, an app killed in the middle: the two listings settle all of them.
@@ -220,6 +288,26 @@ struct TrashPlan: Sendable, Equatable {
         return text
     }
 
+    /// « 3 fichiers remis en place », and what stayed in the trash, with the reason.
+    static func restored(moved: Int, taken: Int, homeless: Int, stayed: Int,
+                         vanished: Int) -> String {
+        var parts: [String] = []
+        if moved > 0 || (taken == 0 && homeless == 0 && stayed == 0 && vanished == 0) {
+            parts.append(Plural.count(moved, "fichier remis", "fichiers remis") + " en place")
+        }
+        if taken > 0 {
+            parts.append(Plural.count(taken, "resté", "restés") + " dans la corbeille : "
+                         + "la place est prise")
+        }
+        if homeless > 0 {
+            parts.append(Plural.count(homeless, "resté", "restés") + " dans la corbeille : "
+                         + "le dossier n'existe plus")
+        }
+        if stayed > 0 { parts.append(Plural.count(stayed, "resté", "restés") + " dans la corbeille") }
+        if vanished > 0 { parts.append(Plural.count(vanished, "introuvable", "introuvables")) }
+        return parts.joined(separator: " · ")
+    }
+
     /// « 3 fichiers dans la corbeille », and what did not go, said apart.
     static func outcome(moved: Int, stayed: Int, vanished: Int) -> String {
         var parts: [String] = []
@@ -240,15 +328,26 @@ struct TrashPlan: Sendable, Equatable {
 /// One line of the intention journal: a file Keo is about to move, written **before** the
 /// request goes out, so an app killed mid-batch can find out what happened on its next launch
 /// by listing two folders instead of guessing.
+///
+/// Both ways use it. `source` is always where the file leaves from and `destination` where it
+/// goes; `file.path` is always the place it had before the trash, which is what the index,
+/// the favourites and the memory of `trashed` are keyed on.
 struct TrashIntent: Sendable, Equatable {
+    enum Direction: Int, Sendable {
+        case toTrash = 0
+        case fromTrash = 1
+    }
+
     let file: Item
     let source: String
     let destination: String
     let batch: String
     let added: Double
+    var direction: Direction = .toTrash
 
     static func == (a: TrashIntent, b: TrashIntent) -> Bool {
         DiscardKey(a.file) == DiscardKey(b.file) && a.source == b.source
             && a.destination == b.destination && a.batch == b.batch
+            && a.direction == b.direction
     }
 }

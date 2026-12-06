@@ -1229,8 +1229,15 @@ that would have replaced it). No generic request. Its arguments come only from t
 - `TrashFolder`, out of an `fs/info` on a path under `/<volume>/Corbeille Keo/` that the box
   confirms is a real directory, not a link. `..`, `.` and separators are refused before any
   request.
+- `TrashedFile`, out of an `fs/ls` of a folder of the trash: a file (never a folder, never a
+  link) inside a batch, carrying the path it came from, read in its own path.
+- `OriginalFolder`, out of an `fs/info` on a `TrashedFile`'s folder of origin, which the box
+  confirms is a real directory **outside** the trash.
 
-So a move always has one end in the trash, by type. The compiler is part of the guarantee:
+The door has two moves and their types are the whole rule: `move` takes `ListedFile`s into a
+`TrashFolder`, `restore` takes `TrashedFile`s back into **their own** `OriginalFolder` (a
+mixed batch is refused before any request, names compared byte for byte). So a move always
+has one end in the trash, by type. The compiler is part of the guarantee:
 `checkTrashTypesCannotBeForged` asks it to compile code that fabricates either type from a
 string, or calls a route the door does not expose, and requires a refusal.
 
@@ -1287,16 +1294,61 @@ fichiers · 1,2 Go iront dans « Corbeille Keo » sur la Freebox. Rien n'est eff
 se vide à la main… Dont 3 favoris, 2 fichiers avec une note et 31 vidéos de Live Photos. »
 The banner then says « N fichiers dans la corbeille », and what did not go, apart. « Rien n'a
 été déplacé » is said only when that was verified; a move nobody could check is announced as
-« Lot à vérifier au prochain lancement ». It has no
-« Annuler »: putting a batch back is the next step (iteration 3), and the undo stack is
-emptied, since an earlier « Remettre » would otherwise put back into the pile a file that is
-no longer where it was. The pile's revision moves, so the widget redraws and the mornings are
+« Lot à vérifier au prochain lancement ». Its « Annuler » puts the batch back (below); the
+rest of the undo stack is emptied, since an earlier « Remettre » would otherwise put back into
+the pile a file that is no longer where it was. The pile's revision moves, so the widget redraws and the mornings are
 replanned at once.
 
 **Excluded from the index, still browsable.** `Corbeille Keo` joins `FolderExclusion`: out of
 search, the timeline, « Ce jour-là », statistics and the widget, but it opens in Parcourir like
-any excluded folder, which is where putting back will live. `exclusionVersion` moves to 2, so a
+any excluded folder, which is where « Remettre en place » lives. `exclusionVersion` moves to 2, so a
 device that indexed a trash made elsewhere before this version forgets it once.
+
+### Putting back
+
+Two ways in, one path: **« Annuler »** on the banner right after a batch (or a shake, while it
+is the last step) puts back every file that reached the trash; **« Remettre en place »**, in
+the context menu of a file under `Corbeille Keo` in Parcourir, puts back that file, and the
+videos of its name in the same folder of the trash when it is a still. No new destination, no
+confirmation: nothing leaves the NAS. The rule for videos is looser than on the way in on
+purpose: every file of a folder of the trash came from the same folder, so the worst a
+homonymous video can do is go home too, and the trash is out of the index, so its Live
+identifiers were never read.
+
+**Where back is** is read in the trash itself: `/NAS/Corbeille Keo/2026-12-06 11h42/Perso/a.jpg`
+came from `/NAS/Perso/a.jpg` (`KeoTrash.original`). Any device, or the Finder, can tell.
+
+**In order** (`TrashBatch.restore`):
+
+1. A fresh listing of the folder of the trash. Only what it shows with the same name, byte
+   for byte, the same size, and a path leading back to that very folder goes back; anything
+   else is « introuvable ».
+2. The folder of origin, confirmed by `fs/info`. **A folder that is gone is never recreated**:
+   that would be creating a folder outside the trash. The files stay, and the banner says
+   « resté dans la corbeille : le dossier n'existe plus ».
+3. A listing of that folder: a name taken again since is not even asked for — « resté dans la
+   corbeille : la place est prise ». `skip` would keep it in the trash anyway; knowing it first
+   is what lets Keo say why.
+4. The intention in `trash_intent`, with a `direction` column (0, the default, is the way in,
+   which every row written before the column was).
+5. `fs/mv` in `skip` mode, followed in `fs/tasks`, and the same verdict from two fresh
+   listings, the trash as source and the folder of origin as destination.
+
+**The index without a re-read.** When a batch is settled, what the index knew of each file
+that reached the trash is copied into `trashed` (path of origin, size, capture date, read,
+kind, Live flag and identifier, and the arrival's date). Putting it back restores the `file`
+row and the `arrival` row **with its first date**, so the photo does not climb to the top of
+« Derniers ajouts », clears the folder's stamp so the next pass relists it, and moves the
+pile's revision, so the widget redraws and the mornings are replanned. Favourites, notes and
+collections were never touched and find their file again. A file Keo has no memory of (put in
+the trash from the Finder or another device) gets no invented row: the next pass reads it like
+any newcomer. Put back is not « back in the pile »: the pile was emptied by the batch, and
+undoing the batch undoes the move, nothing more. What stayed in the trash keeps its memory
+for a later try. `trashed` lives outside the index's lifetime, like the journal.
+
+**A kill on the way back** is settled like one on the way in: at the next launch `resume`
+groups intentions by direction, leaves alone what `fs/tasks` still moves into the folder of
+origin, and settles the rest with `settleRestore`.
 
 ### What the box does, verified on /NAS/Keo-test
 
@@ -1358,9 +1410,59 @@ The first build tested on the iPhone never showed the button: the probe was a `.
 the probe had answered. `TrashBar` now hangs it on a stack that always exists, and traces
 `trash door reachable=`.
 
-Not verified on the box: a Live Photo pair (the test folder held HEICs without their `.MOV`;
-the rule is checked in `Tests/`), and a kill in the middle of a batch on the device. Both are
-in the plan below.
+**The way back, through Keo's own code, on 6 December 2026** (same bench, same rules).
+
+« Annuler » right after a batch of two files:
+
+```
+Keo-test avant : CFE Initial Les Mées.pdf, FAC001465.pdf, IMG_2872.HEIC, absent,
+                 linkedin-yield.zip, macosicons 2.zip
+[keo] trash mv task=6 state=done error=none done=0 ms=489
+[keo] trash settled source=/NAS/Keo-test moved=2 stayed=0 vanished=0
+Keo-test après l'aller : CFE Initial Les Mées.pdf, absent, linkedin-yield.zip, macosicons 2.zip
+corbeille …/2026-12-06 14h43/Keo-test : FAC001465.pdf, IMG_2872.HEIC
+[keo] restore source=/NAS/Corbeille Keo/2026-12-06 14h43/Keo-test listed=2 kept=2 taken=[] changed=[]
+[keo] restore mv task=7 state=done error=none
+[keo] restore settled into=/NAS/Keo-test moved=2 stayed=0 vanished=0
+issue : 2 fichiers remis en place
+Keo-test après le retour : CFE Initial Les Mées.pdf, FAC001465.pdf, IMG_2872.HEIC, absent,
+                           linkedin-yield.zip, macosicons 2.zip
+corbeille …/2026-12-06 14h43/Keo-test : vide ; index : les deux lignes revenues, date de prise
+de vue comprise, sans relecture ; pile et journal vides
+```
+
+The place taken: `FAC001465.pdf` put in the trash, then another file put in Keo-test under the
+same name from the bench (standing in for a copy from the Finder). « Remettre en place »:
+
+```
+[keo] restore source=…/2026-12-06 14h44/Keo-test listed=1 kept=0 taken=["FAC001465.pdf"]
+issue : 1 resté dans la corbeille : la place est prise
+```
+
+No move was asked of the box; the squatter was untouched, and once it had gone the same gesture gave
+« 1 fichier remis en place ». The folder of origin gone: a file put by the bench in
+`…/2026-12-06 14h07/Dossier disparu/` (so its origin is `/NAS/Dossier disparu`, which does not
+exist) gave `restore origin gone path=/NAS/Dossier disparu` and « 1 resté dans la corbeille :
+le dossier n'existe plus », and `/NAS/Dossier disparu` was still absent afterwards.
+
+A kill in each direction, the process killed right after the box finished the move and before
+anything was settled, then relaunched:
+
+```
+[banc] kill -9 simulé après : trash mv task=12 state=done
+journal : IMG_2872.HEIC/toTrash ; index : IMG_2872.HEIC encore là ; pile : IMG_2872.HEIC
+[keo] trash resumed intents=1 moved=1 stayed=0 vanished=0 unsettled=0
+index : IMG_2872.HEIC retiré ; pile et journal vides
+
+[banc] kill -9 simulé après : restore mv task=13 state=done
+journal : IMG_2872.HEIC/fromTrash ; index : IMG_2872.HEIC absent
+[keo] trash resumed intents=1 moved=1 stayed=0 vanished=0 unsettled=0
+index : IMG_2872.HEIC@1600000000 revenu avec sa date ; journal vide
+```
+
+Not verified on the box: a Live Photo pair (the test folder holds HEICs without their `.MOV`;
+both rules are checked in `Tests/`), and a kill on the device itself. Both are in the plan
+below.
 
 ### Checking the trash by hand
 
@@ -1386,7 +1488,18 @@ On the iPhone, at home, with a folder of copies of no value (never a real album)
    `trace.log` has a `trash resumed` line.
 9. Set aside a file, replace it on the NAS by another of the same name and a different size
    from the Finder, then empty the pile: « 1 resté dans la pile »; the new file is untouched.
-10. Empty the trash by hand from the Finder: Keo never offers to.
+10. Right after a batch, tap « Annuler » on the banner: « N fichiers remis en place ». The
+    files are back in the test folder (Finder too), the batch folder in the trash is empty,
+    the photos are back in search and in their folder with their dates, and they are **not**
+    at the top of « Derniers ajouts ».
+11. Parcourir → « Corbeille Keo » → a batch → long press on a Live Photo → « Remettre en
+    place »: the photo and its video go home together; the banner says so.
+12. Put a file in the trash, copy another file of the same name into the test folder from the
+    Finder, then « Remettre en place »: « 1 resté dans la corbeille : la place est prise »; the
+    copy is untouched.
+13. Kill the app right after « Annuler », relaunch at home: the banner says what came back,
+    and `trace.log` has a `trash resumed` line.
+14. Empty the trash by hand from the Finder: Keo never offers to.
 
 ## iCloud sync of personalisation
 

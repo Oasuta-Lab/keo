@@ -31,6 +31,18 @@ enum KeoTrash {
         return parts.dropFirst().allSatisfy { isPlainName(String($0)) }
     }
 
+    /// Where a file of the trash came from, read off its own path: the batch folder is
+    /// dropped and the volume put back in front. Nil for anything that is not a file inside a
+    /// batch — the trash itself, a batch folder, a file left loose at the trash's root.
+    ///
+    /// `/NAS/Corbeille Keo/2026-12-06 11h42/Perso/a.jpg` came from `/NAS/Perso/a.jpg`.
+    static func original(of path: String) -> String? {
+        guard contains(path) else { return nil }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count >= 5 else { return nil }
+        return "/" + parts[1] + "/" + parts[4...].joined(separator: "/")
+    }
+
     /// One path component the box will take literally: no separator, never "." or "..",
     /// which would let a name climb out of the trash.
     static func isPlainName(_ name: String) -> Bool {
@@ -86,6 +98,50 @@ struct TrashFolder: Hashable, Sendable {
     }
 }
 
+/// A file inside a batch of Keo's trash, as the box has just listed it, carrying the place it
+/// came from as its own path in the trash says. Only `TrashTransport.trashedFiles(in:token:)`
+/// makes one, so a restore always starts in the trash.
+struct TrashedFile: Hashable, Sendable {
+    let path: String
+    let name: String
+    let size: Int64
+    /// The full path it had before it was put in the trash.
+    let original: String
+    fileprivate let boxPath: String
+
+    var originalFolder: String { (original as NSString).deletingLastPathComponent }
+
+    fileprivate init?(_ entry: BoxEntry) {
+        guard entry.type == "file", entry.link != true,
+              let path = FreeboxPath.decode(entry.path),
+              let original = KeoTrash.original(of: path) else { return nil }
+        self.path = path
+        self.name = entry.name
+        self.size = entry.size ?? 0
+        self.original = original
+        self.boxPath = entry.path
+    }
+}
+
+/// The folder a trashed file came from, confirmed by `fs/info` as a real directory, not a
+/// link, and outside the trash. Only `TrashTransport.originalFolder(of:token:)` makes one,
+/// from the file itself: a restore can put a file back where it was, and nowhere else.
+///
+/// A folder that no longer exists is never recreated — that would be creating a folder
+/// outside the trash. The file stays in the trash, and Keo says why.
+struct OriginalFolder: Hashable, Sendable {
+    let path: String
+    fileprivate let boxPath: String
+
+    fileprivate init?(_ entry: BoxEntry) {
+        guard entry.type == "dir", entry.link != true,
+              let path = FreeboxPath.decode(entry.path), !KeoTrash.contains(path),
+              KeoTrash.volume(of: path + "/x") != nil else { return nil }
+        self.path = path
+        self.boxPath = entry.path
+    }
+}
+
 struct TrashTaskID: Hashable, Sendable {
     let value: Int
 }
@@ -114,7 +170,8 @@ fileprivate struct BoxEntry: Decodable {
 
 // MARK: - The door
 
-/// The only door that changes the NAS, and it knows one gesture: put a file in Keo's trash.
+/// The only door that changes the NAS, and it knows one gesture: put a file in Keo's trash,
+/// or take it back out to the very place it came from.
 ///
 /// Two routes, written here and nowhere else: `fs/mkdir` to make the trash's folders, and
 /// `fs/mv` in "skip" mode, which keeps whatever already sits at the destination. There is no
@@ -131,11 +188,20 @@ struct TrashTransport: Sendable {
 
     /// A fresh listing of one folder's files, as the box shows them right now.
     func files(in folder: String, token: String) async throws -> [ListedFile] {
+        try await entries(in: folder, token: token).compactMap(ListedFile.init)
+    }
+
+    /// The files of a folder of the trash, each knowing where it came from.
+    func trashedFiles(in folder: TrashFolder, token: String) async throws -> [TrashedFile] {
+        try await entries(in: folder.path, token: token).compactMap(TrashedFile.init)
+    }
+
+    private func entries(in folder: String, token: String) async throws -> [BoxEntry] {
         struct Page: Decodable {
             let entries: [BoxEntry]
             let cursor: String?
         }
-        var found: [ListedFile] = []
+        var found: [BoxEntry] = []
         var cursor: String?
         var pages = 0
         repeat {
@@ -145,7 +211,7 @@ struct TrashTransport: Sendable {
             }
             let page = try await read.json(FreeboxPath.url(base: base, suffix: suffix),
                                            token: token, as: Page.self)
-            found += page.entries.compactMap(ListedFile.init)
+            found += page.entries
             cursor = page.entries.isEmpty ? nil : page.cursor
             pages += 1
         } while cursor != nil && pages < 200
@@ -165,6 +231,21 @@ struct TrashTransport: Sendable {
             return nil
         }
         guard let folder = TrashFolder(entry) else { throw TrashRefusal.notAFolder(path) }
+        return folder
+    }
+
+    /// The folder this file came from, if the box confirms it is still a real folder; nil if
+    /// nothing is there any more.
+    func originalFolder(of file: TrashedFile, token: String) async throws -> OriginalFolder? {
+        let path = file.originalFolder
+        let url = FreeboxPath.url(base: base, suffix: "fs/info/\(FreeboxPath.encode(path))")
+        let entry: BoxEntry
+        do {
+            entry = try await read.json(url, token: token, as: BoxEntry.self)
+        } catch let error as FreeboxError where error.apiCode == "path_not_found" {
+            return nil
+        }
+        guard let folder = OriginalFolder(entry) else { throw TrashRefusal.notAFolder(path) }
         return folder
     }
 
@@ -242,6 +323,19 @@ struct TrashTransport: Sendable {
         return TrashTaskID(value: started.id)
     }
 
+    /// Takes files out of the trash, back into the folder they came from — and only that one.
+    /// "skip" again: if something has taken a file's place since, the file stays in the trash.
+    func restore(_ files: [TrashedFile], to folder: OriginalFolder, token: String) async throws -> TrashTaskID {
+        guard !files.isEmpty else { throw TrashRefusal.nothingToMove }
+        guard files.allSatisfy({ Array($0.originalFolder.utf8) == Array(folder.path.utf8) }) else {
+            throw TrashRefusal.notItsOrigin(folder.path)
+        }
+        struct Started: Decodable { let id: Int }
+        let started = try await send(.move, Move(files: files.map(\.boxPath), dst: folder.boxPath),
+                                     token: token, as: Started.self)
+        return TrashTaskID(value: started.id)
+    }
+
     // MARK: The wire
 
     private enum Route: String {
@@ -290,6 +384,7 @@ enum TrashRefusal: LocalizedError, Equatable {
     case notAFolder(String)
     case alreadyInTheTrash
     case nothingToMove
+    case notItsOrigin(String)
 
     var errorDescription: String? {
         switch self {
@@ -297,6 +392,7 @@ enum TrashRefusal: LocalizedError, Equatable {
         case .notAFolder(let path): return "« \(path) » n'est pas un dossier de la Corbeille Keo."
         case .alreadyInTheTrash: return "Ce fichier est déjà dans la Corbeille Keo."
         case .nothingToMove: return "Rien à déplacer."
+        case .notItsOrigin(let path): return "Ces fichiers ne viennent pas de « \(path) »."
         }
     }
 }
