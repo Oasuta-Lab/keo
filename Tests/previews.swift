@@ -1,5 +1,7 @@
 import Foundation
+import ImageIO
 import SQLite3
+import UniformTypeIdentifiers
 
 /// À qui la sonde de 256 Ko a le droit de servir de vignette.
 ///
@@ -14,14 +16,15 @@ func checkPreviewProbeTrust() {
     let small: Int64 = 100 << 10
 
     // --- les formats qui portent vraiment une vignette ---------------------------------
-    for name in ["photo.jpg", "photo.JPEG", "sortie.heic", "scan.tiff",
+    for name in ["sortie.heic", "scan.tiff",
                  "brut.dng", "canon.CR3", "nikon.nef", "sony.arw"] {
         assert(PreviewPolicy.trustsProbe(path: "/NAS/\(name)", size: big, probeBytes: probe),
                "\(name) embarque un aperçu avant ses pixels, la sonde suffit")
     }
 
     // --- ceux qui n'en portent pas : la sonde ne peut rien contenir d'utile -------------
-    for name in ["capture.png", "animation.gif", "vieux.bmp", "moderne.webp"] {
+    for name in ["capture.png", "animation.gif", "vieux.bmp", "moderne.webp",
+                 "photo.jpg", "photo.JPEG", "export.JPG"] {
         assert(!PreviewPolicy.trustsProbe(path: "/NAS/\(name)", size: big, probeBytes: probe),
                "\(name) n'a pas d'aperçu intégré : croire la sonde rendrait une image vide")
     }
@@ -36,7 +39,7 @@ func checkPreviewProbeTrust() {
            "un octet de plus et le fichier est tronqué")
 
     // --- la casse de l'extension ne doit pas décider ------------------------------------
-    assert(PreviewPolicy.trustsProbe(path: "/NAS/A/B.JPG", size: big, probeBytes: probe),
+    assert(PreviewPolicy.trustsProbe(path: "/NAS/A/B.HEIC", size: big, probeBytes: probe),
            "l'extension se compare en minuscules")
     assert(!PreviewPolicy.trustsProbe(path: "/NAS/sans extension", size: big, probeBytes: probe),
            "sans extension, on ne parie pas")
@@ -60,6 +63,91 @@ func checkPreviewProbeTrust() {
 
     print("ok — la sonde n'est crue que là où elle peut contenir un aperçu, "
         + "et la route choisie fait partie de la clé")
+}
+
+/// Le JPEG qui n'avait pas de vignette, reproduit sur de vrais octets.
+///
+/// Un JPEG sans miniature EXIF (un export, une image du web, une photo dont les métadonnées
+/// ont été retirées) n'a rien à offrir avant ses pixels. Tronqué à 256 Ko, ImageIO en décode
+/// quand même le début, sans qu'on le lui demande : la bonne taille, le bon rapport, et tout
+/// ce qui manque rendu transparent. Mesuré sur l'iPhone de Julien : la vignette en cache de
+/// `93A25F2C-….jpg` (2,3 Mo) est transparente à 84 %, seules ses 36 premières lignes existent.
+/// `accepts` ne voit que la taille et le rapport, donc elle la prenait — exactement le piège
+/// des PNG, sur un format que `trustsProbe` croyait sûr.
+func checkTruncatedJPEGProbe() {
+    let probe = 256 << 10
+
+    let whole = noisyJPEG(width: 1600, height: 1200)
+    assert(whole.count > probe, "le JPEG d'essai doit dépasser la sonde — \(whole.count) octets")
+
+    // Les options de `ImageDecoding.embeddedPreview` : jamais de décodage demandé.
+    let source = CGImageSourceCreateIncremental(nil)
+    CGImageSourceUpdateData(source, whole.prefix(probe) as CFData, false)
+    let options: [CFString: Any] = [
+        kCGImageSourceThumbnailMaxPixelSize: 400,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceShouldCacheImmediately: true,
+    ]
+    let preview = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    if let preview {
+        let size = CGSize(width: preview.width, height: preview.height)
+        let empty = transparentShare(of: preview)
+        assert(empty > 0.5,
+               "ImageIO ne rend plus un JPEG tronqué à moitié vide (\(Int(empty * 100)) %) : "
+             + "le piège a peut-être disparu, re-mesurer avant de toucher à `trustsProbe`")
+        assert(PreviewPolicy.accepts(preview: size, fullImage: CGSize(width: 1600, height: 1200),
+                                     requested: 400),
+               "taille et rapport sont bons : seule `trustsProbe` peut écarter cette image")
+    }
+
+    assert(!PreviewPolicy.trustsProbe(path: "/NAS/Photos/export.jpg", size: Int64(whole.count),
+                                      probeBytes: probe),
+           "un JPEG tronqué n'a pas le droit de servir de vignette : il rendrait une image vide")
+
+    // Le même JPEG, entier dans la sonde, se décode bien : la règle de taille suffit.
+    let small = noisyJPEG(width: 400, height: 300)
+    assert(small.count <= probe, "le petit JPEG doit tenir dans la sonde — \(small.count) octets")
+    let complete = CGImageSourceCreateIncremental(nil)
+    CGImageSourceUpdateData(complete, small as CFData, false)
+    let full = CGImageSourceCreateThumbnailAtIndex(complete, 0, options as CFDictionary)
+    assert(full.map(transparentShare(of:)) == 0, "un JPEG entier se décode sans trou")
+    assert(PreviewPolicy.trustsProbe(path: "/NAS/Photos/petit.jpg", size: Int64(small.count),
+                                     probeBytes: probe),
+           "un JPEG plus petit que la sonde est entier : il peut servir tel quel")
+
+    print("ok — un JPEG tronqué sans miniature passe par le téléchargement complet")
+}
+
+/// Noise, because a flat image compresses to a few kilobytes and would never be truncated.
+private func noisyJPEG(width: Int, height: Int) -> Data {
+    let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
+    var seed: UInt32 = 1
+    for i in 0 ..< context.bytesPerRow * height {
+        seed = seed &* 1_664_525 &+ 1_013_904_223
+        pixels[i] = UInt8(seed >> 25) + 64
+    }
+    let out = NSMutableData()
+    let destination = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString,
+                                                       1, nil)!
+    CGImageDestinationAddImage(destination, context.makeImage()!,
+                               [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+    CGImageDestinationFinalize(destination)
+    return out as Data
+}
+
+private func transparentShare(of image: CGImage) -> Double {
+    let width = image.width, height = image.height
+    let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
+    var empty = 0
+    for i in 0 ..< width * height where pixels[i * 4 + 3] == 0 { empty += 1 }
+    return Double(empty) / Double(width * height)
 }
 
 /// La règle de pluriel française, maintenant unique dans le projet.
