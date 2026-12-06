@@ -2170,6 +2170,23 @@ Three defects observed on real files, and what fixes them:
 - **White thumbnails.** The disk cache encoded as JPEG, which has no alpha channel: a
   transparent PNG came back **pure white** (verified: `r=255 g=255 b=255`). Images with
   transparency are now stored as PNG.
+- **PNGs that were never transparent.** The PNG rule read `alphaInfo`, which only says the
+  bitmap has room for alpha. ImageIO decodes every HEIC thumbnail as `premultipliedLast`
+  with alpha at 255 everywhere, so the iPhone's cache held 1,591 RGBA PNGs out of 1,717
+  thumbnails, 336 KB on average where the same image in JPEG at 0.8 takes 42 KB: the 512 MB
+  held 8 % of an 18,960-photo library. `CacheEncoding` now decides from the pixels: PNG only
+  if one pixel is below 255. The PNGs already on disk are re-encoded **in place, once**, at
+  the first thumbnail request after launch, before trimming. A new key was the other option
+  and was turned down: it would have thrown away and re-downloaded every thumbnail, the
+  JPEGs that were right included, when the opaque PNGs already hold the exact pixels. Both
+  dates are restored after the rewrite, otherwise the sweep would make every rewritten file
+  look freshly used to the LRU. `checkOpaqueHEICThumbnailIsJPEG` reproduces it on a HEIC
+  generated in code. To check by hand on the device: pull `Library/Caches/thumbs` with
+  `devicectl device copy from`, then count the files starting with `89 50 4E 47` (PNG)
+  against `FF D8` (JPEG) and the average size. After a launch and one opened grid, PNGs
+  should be the few genuinely transparent ones (cut-out PNG originals, screenshots with
+  alpha), and the average should sit near 40–60 KB. A grid of transparent PNG originals must
+  still show no white cell.
 - **Half-empty JPEGs.** A JPEG with no EXIF thumbnail (exports, web images, stripped
   metadata) has nothing ahead of its pixels. Cut at 256 KB, ImageIO decodes the start of the
   scan anyway and leaves the rest transparent; size and ratio are right, so `accepts` took it.
