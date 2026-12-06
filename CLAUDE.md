@@ -46,7 +46,7 @@ rm -f /tmp/keocheck   # otherwise a failed compile re-runs the old binary and li
 swiftc -swift-version 6 -D DEBUG \
   Keo/Freebox/Item.swift Keo/Freebox/MediaSection.swift Keo/Freebox/Transport.swift \
   Keo/Freebox/FreeboxClient.swift Keo/Freebox/VideoAsset.swift Keo/Freebox/TrashTransport.swift \
-  Keo/Downloads/DownloadJob.swift \
+  Keo/Downloads/DownloadJob.swift Keo/Downloads/ExportPlan.swift \
   Keo/Media/DiskCache.swift Keo/Media/PreviewPolicy.swift Keo/Media/FolderStamp.swift \
   Keo/Media/WalkOutcome.swift Keo/Media/SearchQuery.swift Keo/Media/Statistics.swift \
   Keo/Media/LivePhotos.swift Keo/Media/FolderExclusion.swift Keo/Media/FilenameDate.swift \
@@ -64,6 +64,7 @@ swiftc -swift-version 6 -D DEBUG \
   Tests/indexation.swift Tests/breadcrumb.swift Tests/videorange.swift Tests/onthisday.swift \
   Tests/reminders.swift Tests/thumbformat.swift Tests/discards.swift Tests/trash.swift Tests/triage.swift \
   Tests/similar.swift Tests/duel.swift Tests/une.swift Tests/yearbyyear.swift Tests/veil.swift \
+  Tests/exports.swift \
   -o /tmp/keocheck && /tmp/keocheck
 ```
 

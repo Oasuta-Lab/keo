@@ -913,7 +913,7 @@ struct BrowserView: View {
 
     private func start(_ destination: Downloader.Destination) {
         let ordered = contents.selectable.filter { selection.contains($0) }
-        downloader.save(ordered, from: client, to: destination)
+        downloader.save(ordered, companions: contents.companions, from: client, to: destination)
         selecting = false
         selection = []
     }
