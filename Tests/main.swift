@@ -190,6 +190,7 @@ func checkTheDownsampleLogicMatches() {
 checkTheDownsampleLogicMatches()
 
 checkPreviewProbeTrust()
+checkTruncatedJPEGProbe()
 checkFrenchPlural()
 try await checkRecentKinds()
 try await checkArrivalDate()

@@ -27,12 +27,19 @@ enum PreviewPolicy {
     /// fallback, which would have worked, never ran. That is the bug behind "some PNGs have
     /// no preview".
     ///
-    /// Two cases are safe. A format that carries a real preview ahead of its pixel data: JPEG
-    /// and HEIC write an EXIF thumbnail, and every raw format embeds a full JPEG. And a file
-    /// small enough that the probe is the whole file, where there is nothing to truncate.
+    /// Two cases are safe. A format that carries a real preview ahead of its pixel data: HEIC
+    /// writes one, and every raw format embeds a full JPEG. And a file small enough that the
+    /// probe is the whole file, where there is nothing to truncate.
     ///
     /// PNG, GIF, BMP and WebP carry nothing of the sort, so for them the probe is only worth
     /// the capture date it reads on the way past.
+    ///
+    /// JPEG is with them, despite its EXIF thumbnail. Many JPEGs have none — exports, web
+    /// images, anything whose metadata was stripped — and ImageIO then decodes the truncated
+    /// scan instead, transparent below the cut: the PNG bug again. Measured on the owner's
+    /// library: a 2.3 MB `.jpg` cached as a 400×225 thumbnail, 84 % transparent. And when the
+    /// thumbnail is there, the 64 KB EXIF segment keeps it around 160 px, which `accepts`
+    /// refuses at grid size anyway: the probe saved a JPEG no download, it only risked a blank.
     static func trustsProbe(path: String, size: Int64, probeBytes: Int) -> Bool {
         if size <= Int64(probeBytes) { return true }
         return previewBearing.contains((path as NSString).pathExtension.lowercased())
@@ -40,7 +47,7 @@ enum PreviewPolicy {
 
     /// Formats that put a decodable preview before the image data.
     private static let previewBearing: Set<String> =
-        ["jpg", "jpeg", "heic", "heif", "tif", "tiff",
+        ["heic", "heif", "tif", "tiff",
          "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2"]
 
     static func accepts(preview: CGSize, fullImage: CGSize?, requested: CGFloat) -> Bool {
