@@ -65,22 +65,21 @@ func checkPreviewProbeTrust() {
         + "et la route choisie fait partie de la clé")
 }
 
-/// Le JPEG qui n'avait pas de vignette, reproduit sur de vrais octets.
+/// The JPEG that had no thumbnail, reproduced on real bytes.
 ///
-/// Un JPEG sans miniature EXIF (un export, une image du web, une photo dont les métadonnées
-/// ont été retirées) n'a rien à offrir avant ses pixels. Tronqué à 256 Ko, ImageIO en décode
-/// quand même le début, sans qu'on le lui demande : la bonne taille, le bon rapport, et tout
-/// ce qui manque rendu transparent. Mesuré sur l'iPhone de Julien : la vignette en cache de
-/// `93A25F2C-….jpg` (2,3 Mo) est transparente à 84 %, seules ses 36 premières lignes existent.
-/// `accepts` ne voit que la taille et le rapport, donc elle la prenait — exactement le piège
-/// des PNG, sur un format que `trustsProbe` croyait sûr.
+/// A JPEG with no EXIF thumbnail (an export, a web image, a photo stripped of its metadata)
+/// has nothing to offer ahead of its pixels. Cut at 256 KB, ImageIO decodes its start anyway,
+/// unasked: right size, right ratio, and everything missing left transparent. Measured on the
+/// owner's iPhone: the cached thumbnail of `93A25F2C-….jpg` (2.3 MB) is 84 % transparent, only
+/// its first 36 rows drawn. `accepts` only sees size and ratio, so it took it — the PNG trap
+/// again, on a format `trustsProbe` believed safe.
 func checkTruncatedJPEGProbe() {
     let probe = 256 << 10
 
     let whole = noisyJPEG(width: 1600, height: 1200)
     assert(whole.count > probe, "le JPEG d'essai doit dépasser la sonde — \(whole.count) octets")
 
-    // Les options de `ImageDecoding.embeddedPreview` : jamais de décodage demandé.
+    // The options of `ImageDecoding.embeddedPreview`: no decode is ever asked for.
     let source = CGImageSourceCreateIncremental(nil)
     CGImageSourceUpdateData(source, whole.prefix(probe) as CFData, false)
     let options: [CFString: Any] = [
@@ -104,7 +103,7 @@ func checkTruncatedJPEGProbe() {
                                       probeBytes: probe),
            "un JPEG tronqué n'a pas le droit de servir de vignette : il rendrait une image vide")
 
-    // Le même JPEG, entier dans la sonde, se décode bien : la règle de taille suffit.
+    // A JPEG that fits in the probe is whole and decodes cleanly: the size rule covers it.
     let small = noisyJPEG(width: 400, height: 300)
     assert(small.count <= probe, "le petit JPEG doit tenir dans la sonde — \(small.count) octets")
     let complete = CGImageSourceCreateIncremental(nil)
