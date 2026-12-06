@@ -624,12 +624,16 @@ struct HomeView: View {
 
     private func openShownYear() {
         guard let shown else { return }
-        push(.results(title: title(of: shown.year), items: shown.items))
+        push(.memories(memoryDay(shown.year)))
     }
 
-    /// « Ce jour-là en 2019 » for today, « 25 décembre 2019 » for a chosen day.
+    /// The day on the card, for the screen that opens on it.
+    private func memoryDay(_ year: Int) -> MemoryDay {
+        MemoryDay(day: shownDay ?? MonthDay(Date()), chosen: shownDay != nil, year: year)
+    }
+
     private func title(of year: Int) -> String {
-        shownDay.map { "\($0.label) \(year)" } ?? "Ce jour-là en \(year)"
+        memoryDay(year).title(year)
     }
 
     private static var today: String {

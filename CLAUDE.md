@@ -56,14 +56,14 @@ swiftc -swift-version 6 -D DEBUG \
   Keo/Media/SimilarLibrary.swift Keo/Media/FeaturePrinter.swift Keo/Sync/SyncModel.swift \
   Keo/UI/MediaDate.swift Keo/UI/RailLayout.swift Keo/UI/BrowserSource.swift \
   Keo/UI/DeepLink.swift Keo/UI/HumanDate.swift Keo/UI/IndexingLine.swift \
-  Keo/UI/Climb.swift Keo/UI/FrontPage.swift \
+  Keo/UI/Climb.swift Keo/UI/FrontPage.swift Keo/UI/DayPages.swift \
   Tests/main.swift Tests/store.swift Tests/favourites.swift Tests/videodatechecks.swift \
   Tests/sync.swift Tests/search.swift Tests/covers.swift Tests/notes.swift \
   Tests/stats.swift Tests/widget.swift Tests/links.swift Tests/live.swift Tests/dates.swift \
   Tests/exclusions.swift Tests/prefetch.swift Tests/previews.swift Tests/summary.swift \
   Tests/indexation.swift Tests/breadcrumb.swift Tests/videorange.swift Tests/onthisday.swift \
   Tests/reminders.swift Tests/thumbformat.swift Tests/discards.swift Tests/trash.swift Tests/triage.swift \
-  Tests/similar.swift Tests/duel.swift Tests/une.swift \
+  Tests/similar.swift Tests/duel.swift Tests/une.swift Tests/yearbyyear.swift \
   -o /tmp/keocheck && /tmp/keocheck
 ```
 

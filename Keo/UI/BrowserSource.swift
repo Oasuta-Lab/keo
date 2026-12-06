@@ -10,6 +10,8 @@ enum BrowserSource: Hashable, Identifiable {
     case collection(id: Int64, name: String)
     /// Already-resolved items, handed over rather than fetched — search results.
     case results(title: String, items: [Item])
+    /// « Ce jour-là », one year on screen and the others a tap away.
+    case memories(MemoryDay)
 
     var id: String {
         switch self {
@@ -19,6 +21,7 @@ enum BrowserSource: Hashable, Identifiable {
         case .collection(let id, _): return "collection:\(id)"
         // Must change with the items, or the grid keeps the previous search.
         case .results(_, let items): return "results:\(items.hashValue)"
+        case .memories(let page): return "memories:\(page.day.key):\(page.chosen):\(page.year)"
         }
     }
 
@@ -29,6 +32,7 @@ enum BrowserSource: Hashable, Identifiable {
         case .discards: return "À supprimer"
         case .collection(_, let name): return name
         case .results(let title, _): return title
+        case .memories(let page): return page.title(page.year)
         }
     }
 

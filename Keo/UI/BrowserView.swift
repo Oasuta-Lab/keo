@@ -13,6 +13,9 @@ struct BrowserView: View {
     /// destroys its state. Measured: dismissing the viewer dropped the grid back to a cold
     /// load, cache repaint and all, and the reader's position with it.
     var root = false
+    /// An order this grid keeps whatever the owner chose elsewhere. « Ce jour-là » is a day
+    /// to relive from the morning on; the owner's choice for every other grid stays theirs.
+    var fixedOrder: ItemOrder?
 
     /// Convenience: most of the view still thinks in folder paths.
     private var path: String { source.folderPath ?? source.id }
@@ -33,7 +36,8 @@ struct BrowserView: View {
     @State private var viewing: Item?
     @State private var selecting = false
     @State private var selection: Set<Item> = []
-    @AppStorage("itemOrder") private var order: ItemOrder = .newest
+    @AppStorage("itemOrder") private var chosenOrder: ItemOrder = .newest
+    private var order: ItemOrder { fixedOrder ?? chosenOrder }
     /// How finely the grid is cut in time, and how small the cells get.
     @AppStorage("granularity") private var granularity: Granularity = .month
 
@@ -675,7 +679,7 @@ struct BrowserView: View {
                 try? await IndexStore.shared.setMembership(doomed, in: id, false)
             case .discards:
                 try? await IndexStore.shared.restore(doomed)
-            case .folder, .results:
+            case .folder, .results, .memories:
                 break
             }
             missing = []
@@ -733,7 +737,7 @@ struct BrowserView: View {
                            + "Rien ne bouge sur le NAS avant « Déplacer dans la "
                            + "corbeille ».")
                     }
-                case .results:
+                case .results, .memories:
                     ContentUnavailableView("Rien trouvé", systemImage: "magnifyingglass")
                 case .folder:
                     ContentUnavailableView("Ce dossier est vide", systemImage: "folder")
@@ -767,9 +771,11 @@ struct BrowserView: View {
                 // machinery on every screen is what makes an app feel like an admin console.
                 // They have a room of their own now.
                 Menu {
-                    Picker("Trier", selection: $order) {
-                        ForEach(ItemOrder.allCases, id: \.self) { option in
-                            Label(option.label, systemImage: option.systemImage).tag(option)
+                    if fixedOrder == nil {
+                        Picker("Trier", selection: $chosenOrder) {
+                            ForEach(ItemOrder.allCases, id: \.self) { option in
+                                Label(option.label, systemImage: option.systemImage).tag(option)
+                            }
                         }
                     }
 
@@ -963,7 +969,8 @@ struct BrowserView: View {
             case .favourites: saved = try await IndexStore.shared.favourites()
             case .discards: saved = try await IndexStore.shared.discards()
             case .collection(let id, _): saved = try await IndexStore.shared.items(in: id)
-            case .folder: saved = []
+            // Never shown here: `MemoryDayView` hands this grid a year at a time as results.
+            case .folder, .memories: saved = []
             // Straight out of the index a moment ago: re-resolving would be pure waste.
             case .results(_, let items):
                 trace("contents: results n=\(items.count)")
@@ -1201,7 +1208,11 @@ struct PushTargets: ViewModifier {
         if declare {
             content
                 .navigationDestination(for: BrowserSource.self) { destination in
-                    BrowserView(client: client, source: destination)
+                    if case .memories(let page) = destination {
+                        MemoryDayView(client: client, opened: page)
+                    } else {
+                        BrowserView(client: client, source: destination)
+                    }
                 }
                 .navigationDestination(for: Item.self) { folder in
                     BrowserView(client: client, source: .folder(folder))
