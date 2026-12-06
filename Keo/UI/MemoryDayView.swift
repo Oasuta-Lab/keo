@@ -13,6 +13,7 @@ struct MemoryDayView: View {
     let client: FreeboxClient
     let opened: MemoryDay
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var pages: DayPages?
     @State private var year: Int
 
@@ -91,17 +92,23 @@ struct MemoryDayView: View {
         }
     }
 
+    /// Solid black or white, not `.primary`: over the bar's material `.primary` is drawn
+    /// vibrant, and the chosen year came out a grey that read as disabled.
+    private var ink: (solid: Color, opposite: Color) {
+        colorScheme == .dark ? (.white, .black) : (.black, .white)
+    }
+
     private func chip(_ candidate: Int) -> some View {
         let on = candidate == year
         return Button { year = candidate } label: {
             Text(String(candidate))
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
-                .foregroundStyle(on ? AnyShapeStyle(.background) : AnyShapeStyle(.primary))
+                .foregroundStyle(on ? AnyShapeStyle(ink.opposite) : AnyShapeStyle(.primary))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .background(on ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary.opacity(0.6)),
-                            in: Capsule())
+                .background(on ? AnyShapeStyle(ink.solid)
+                                : AnyShapeStyle(.quaternary.opacity(0.6)), in: Capsule())
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
