@@ -28,6 +28,50 @@ enum FrontPage {
         case plain
     }
 
+    /// The white of each line laid on the photograph, and what it owes: 4.5:1 for text of
+    /// ordinary size, 3:1 for the large title and the logotype. The views read their opacity
+    /// here, so the veil is measured for the text actually drawn.
+    enum Ink {
+        static let date = ReadableVeil.Ink(opacity: 0.85, ratio: 4.5)
+        static let logotype = ReadableVeil.Ink(opacity: 1, ratio: 3)
+        static let eyebrow = ReadableVeil.Ink(opacity: 0.8, ratio: 4.5)
+        static let title = ReadableVeil.Ink(opacity: 1, ratio: 3)
+        static let detail = ReadableVeil.Ink(opacity: 0.85, ratio: 4.5)
+
+        /// The date and the logotype, under the status bar. The round buttons and the year
+        /// chips carry their own dark glass on top of the veil, so plain text always owes more.
+        static let top = [date, logotype]
+        static let caption = [eyebrow, title, detail]
+    }
+
+    struct Veils: Equatable {
+        let top: Double
+        let caption: Double
+    }
+
+    /// Each block's veil, measured on the part of the photograph under it. The frames are in
+    /// the photograph's own points; the margin keeps the text's shadow and the ascenders of a
+    /// larger Dynamic Type inside what is measured.
+    static func veils(over tone: ReadableVeil.Tone, frame: CGSize, top: CGRect,
+                      caption: CGRect) -> Veils {
+        let image = CGSize(width: tone.width, height: tone.height)
+        func veil(_ block: CGRect, _ inks: [ReadableVeil.Ink]) -> Double {
+            let region = ReadableVeil.visible(block.insetBy(dx: -8, dy: -8), of: image, filling: frame)
+            return ReadableVeil.veil(over: tone, in: region, for: inks)
+        }
+        return Veils(top: veil(top, Ink.top), caption: veil(caption, Ink.caption))
+    }
+
+    /// Where a year chip stands in the carousel's turn: the years before the one on screen
+    /// have had theirs, the ones after are still to come.
+    enum Turn: Equatable {
+        case seen, current, ahead
+    }
+
+    static func turn(of index: Int, shown: Int) -> Turn {
+        index < shown ? .seen : index == shown ? .current : .ahead
+    }
+
     /// One page per year, newest first. Photos without a capture date have no year to sit in,
     /// and the modification date is never a stand-in for one.
     static func years(of memories: [Item], calendar: Calendar = .current) -> [Year] {

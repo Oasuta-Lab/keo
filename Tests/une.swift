@@ -81,3 +81,13 @@ func checkFrontPage() {
 
     print("ok — la une de l'accueil (années, dernier moment, préfixes, dates)")
 }
+
+// The year chips' contour, as the carousel turns.
+func checkYearTurn() {
+    // The years already shown keep a full contour, the one on screen fills, the rest have none.
+    let turns = (0..<4).map { FrontPage.turn(of: $0, shown: 2) }
+    assert(turns == [.seen, .seen, .current, .ahead],
+           "la pastille en cours se remplit, les précédentes restent cerclées : \(turns)")
+    assert(FrontPage.turn(of: 0, shown: 0) == .current && FrontPage.turn(of: 1, shown: 0) == .ahead,
+           "au premier tour, aucune année n'est encore vue")
+}

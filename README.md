@@ -238,12 +238,26 @@ except that the gestures of the week came up to it.
 - **No query of its own.** The memories come with the summary, the newest photos with their
   shelf (read first, so the page does not open plain and jump), and the moment's count rides
   on the pins' `stats(for:)`.
-- **The years are chips** that set `memoryYear` directly; the turn's progress runs inside the
-  chip on screen. The calendar and the bell are round buttons on the photo, siblings of the
+- **The years are chips** that set `memoryYear` directly. The turn is drawn around them: the
+  chip on screen fills a contour from the top, clockwise, as its six seconds run out; the years
+  already shown keep a quiet full contour, the ones to come have none (`FrontPage.turn`). Around
+  the chip rather than inside it, so the year stays plain to read. With Reduce Motion nothing
+  turns and the year on screen wears its full contour; VoiceOver says « 2023, en cours ». The calendar and the bell are round buttons on the photo, siblings of the
   photo's element so VoiceOver reaches them on their own. The invitation to the morning
   reminder stays under the photo until it has been answered.
 - **A sharper photo.** The grid's 400 px thumbnail shows first, a 1600 px one replaces it
   when the box answers.
+- **The veils are measured, not guessed** (`ReadableVeil`, `Keo/Media/`, checked in
+  `Tests/veil.swift`). A fixed gradient strong enough for snow greys a night shot for nothing,
+  and one light enough for the night loses the date on a beach. So the first thumbnail to
+  arrive is shrunk to 48 patches on its long side, each about the size of a letter, and under
+  each block of text (the status bar, the date and the logotype at the top; the caption and the
+  chips at the bottom, as laid out, Dynamic Type included, and as `scaledToFill` crops the
+  photo) the brightest patch decides the least black veil that brings every line to 4.5:1, or
+  3:1 for the large title and the logotype (`FrontPage.Ink`). Blending is computed the way the
+  screen composites, on encoded values, and contrast on luminance, as WCAG does. The veil is
+  flat across its block and fades over a fifth of the photo beyond it; a photo already dark
+  enough gets none. Until the thumbnail is measured, the fixed gradients of before.
 - **The ring left the header** for a « Stockage » row in Bibliothèque: next to the date it ran
   over it at the largest text sizes. The Library rows are plain buttons now: a link and a
   menu resolve `.primary` to the accent, which put « Vérifié il y a 2 h » at 1.37:1. A row's
@@ -253,10 +267,12 @@ To check by hand, on the device:
 
 1. A day with memories: the photo reaches the top edge, the status bar and « DIMANCHE
    6 DÉCEMBRE » / Keo read in white, the chips show the years, newest first. A chip jumps to
-   its year; the progress runs in the selected chip; with Reduce Motion nothing turns.
+   its year and restarts the contour filling around it; the years before keep a quiet full
+   contour; with Reduce Motion nothing turns and the chip on screen has its full contour.
 2. A tap on the photo opens « Ce jour-là en <année> »; back, the page has not reloaded and the
    year is the same.
-3. A very light photo under the title and the date: both still readable.
+3. A very light photo under the title and the date (snow, a beach, a white sky): both still
+   readable, at the default text size and at the largest; a night photo is not greyed.
 4. A day without memories (the calendar → a day with nothing): « DERNIER MOMENT », the
    folder name without its number, the day and the count, then « Rien le … dans les années
    passées » and « Revenir à aujourd'hui ». A tap opens the folder.

@@ -68,6 +68,12 @@ struct HomeView: View {
     /// Advances once per auto-turn, and indexes into each year's photos — so a year that
     /// comes back round does not come back with the same picture.
     @State private var rotation = 0
+    /// Each cover's photograph reduced to a grid, keyed by path, as its thumbnail arrives:
+    /// what the veils under the text are measured on.
+    @State private var tones: [String: ReadableVeil.Tone] = [:]
+    @State private var heroSize: CGSize = .zero
+    @State private var topBlock: CGRect = .zero
+    @State private var captionBlock: CGRect = .zero
     /// When the memory on screen took its turn. The progress bar is read from the clock
     /// rather than animated: an animation that a swipe interrupts has to be unwound before it
     /// can restart, and that unwinding is exactly what read as the bar being slow to resume.
@@ -308,7 +314,7 @@ struct HomeView: View {
                     .font(.caption2.weight(.semibold))
                     .tracking(1)
                     .textCase(.uppercase)
-                    .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(0.85))
+                    .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(FrontPage.Ink.date.opacity))
                                              : AnyShapeStyle(.secondary))
                     .fixedSize(horizontal: false, vertical: true)
                 logotype
@@ -316,7 +322,7 @@ struct HomeView: View {
                 if showingStamp {
                     Text(BuildStamp.text)
                         .font(.caption2.monospaced())
-                        .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(0.75))
+                        .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(FrontPage.Ink.date.opacity))
                                                  : AnyShapeStyle(.tertiary))
                         .transition(.opacity)
                 }
@@ -392,17 +398,25 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 0) {
             topBar(onPhoto: true)
                 .accessibilitySortPriority(3)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.heroSpace)) } action: {
+                    topBlock = $0
+                }
             Spacer(minLength: 96)
-            caption(moment: moment)
-            if shownDay != nil {
-                backToToday(onPhoto: true)
-                    .padding(.top, 12)
-                    .accessibilitySortPriority(1)
+            VStack(alignment: .leading, spacing: 0) {
+                caption(moment: moment)
+                if shownDay != nil {
+                    backToToday(onPhoto: true)
+                        .padding(.top, 12)
+                        .accessibilitySortPriority(1)
+                }
+                if moment == nil, memoriesByYear.count > 1 {
+                    yearPills
+                        .padding(.top, 14)
+                        .accessibilitySortPriority(1)
+                }
             }
-            if moment == nil, memoriesByYear.count > 1 {
-                yearPills
-                    .padding(.top, 14)
-                    .accessibilitySortPriority(1)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.heroSpace)) } action: {
+                captionBlock = $0
             }
         }
         .padding(.horizontal, 16)
@@ -412,17 +426,11 @@ struct HomeView: View {
         .background {
             ZStack {
                 if let moment {
-                    HeroPhoto(item: moment.cover, client: client)
+                    HeroPhoto(item: moment.cover, client: client, onTone: keepTone)
                 } else {
                     carousel
                 }
-                // Two veils, one per text block: the date and the status bar at the top, the
-                // caption at the bottom. A very light photo still carries white text.
-                LinearGradient(colors: [.black.opacity(Theme.Scrim.chip), .clear],
-                               startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.35))
-                    .allowsHitTesting(false)
-                LinearGradient(colors: [.black.opacity(Theme.Scrim.caption), .clear],
-                               startPoint: .bottom, endPoint: .center)
+                veils(moment: moment)
                     .allowsHitTesting(false)
             }
             // The text and the buttons above let taps through, so this opens what is on
@@ -437,6 +445,8 @@ struct HomeView: View {
             .accessibilityAction { open(moment) }
             .accessibilitySortPriority(2)
         }
+        .coordinateSpace(.named(Self.heroSpace))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { heroSize = $0 }
         .accessibilityElement(children: .contain)
         // Restarted by its own id on every change, so a manual swipe or a tapped year gets the
         // full dwell instead of being cut short by a timer that had kept running underneath.
@@ -453,6 +463,52 @@ struct HomeView: View {
                 rotation += 1
                 memoryYear = years[(shownIndex + 1) % years.count].year
             }
+        }
+    }
+
+    private static let heroSpace = "hero"
+
+    private func keepTone(_ path: String, _ tone: ReadableVeil.Tone) {
+        tones[path] = tone
+    }
+
+    /// Measured on the photograph on screen: the moment's cover, or the year's in turn.
+    private func measuredVeils(moment: FrontPage.Moment?) -> FrontPage.Veils? {
+        let cover = moment?.cover ?? shown.flatMap { Self.cover(of: $0.items, at: rotation) }
+        guard let cover, let tone = tones[cover.path], heroSize.height > 0 else { return nil }
+        // From the top edge: the status bar is white text on the photograph too.
+        let top = CGRect(x: 0, y: 0, width: heroSize.width, height: topBlock.maxY)
+        return FrontPage.veils(over: tone, frame: heroSize, top: top, caption: captionBlock)
+    }
+
+    /// Two veils, one per block of text, each as dark as its block needs over the part of the
+    /// photograph under it and no darker: full strength across the block, fading beyond it so
+    /// the photograph keeps its middle. Until the thumbnail is measured, the fixed gradients
+    /// of before.
+    @ViewBuilder
+    private func veils(moment: FrontPage.Moment?) -> some View {
+        if let measured = measuredVeils(moment: moment) {
+            let height = heroSize.height
+            let topEnd = min(topBlock.maxY / height, 1)
+            let captionStart = max(min(captionBlock.minY / height, 1), 0)
+            ZStack {
+                LinearGradient(stops: [.init(color: .black, location: 0),
+                                       .init(color: .black, location: topEnd),
+                                       .init(color: .clear, location: min(topEnd + 0.2, 1))],
+                               startPoint: .top, endPoint: .bottom)
+                    .opacity(measured.top)
+                LinearGradient(stops: [.init(color: .clear, location: max(captionStart - 0.2, 0)),
+                                       .init(color: .black, location: captionStart),
+                                       .init(color: .black, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .opacity(measured.caption)
+            }
+            .animation(.easeInOut(duration: 0.4), value: measured)
+        } else {
+            LinearGradient(colors: [.black.opacity(Theme.Scrim.chip), .clear],
+                           startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.35))
+            LinearGradient(colors: [.black.opacity(Theme.Scrim.caption), .clear],
+                           startPoint: .bottom, endPoint: .center)
         }
     }
 
@@ -494,7 +550,7 @@ struct HomeView: View {
                 Color.clear
                     .overlay {
                         if let cover = Self.cover(of: group.items, at: rotation) {
-                            HeroPhoto(item: cover, client: client)
+                            HeroPhoto(item: cover, client: client, onTone: keepTone)
                         }
                     }
                     .clipped()
@@ -514,10 +570,10 @@ struct HomeView: View {
                     .foregroundStyle(.white)
                 Text(momentSubtitle(moment))
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(.white.opacity(FrontPage.Ink.detail.opacity))
                 Text(nothingLine)
                     .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(.white.opacity(FrontPage.Ink.detail.opacity))
                     .padding(.top, 8)
             } else if let shown {
                 eyebrow(shownDay.map { "LE \($0.label.uppercased())" } ?? "CE JOUR-LÀ")
@@ -526,7 +582,7 @@ struct HomeView: View {
                     .foregroundStyle(.white)
                 Text(subtitle(for: shown))
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(.white.opacity(FrontPage.Ink.detail.opacity))
             }
         }
         .shadow(color: .black.opacity(0.35), radius: 6)
@@ -540,7 +596,7 @@ struct HomeView: View {
         Text(text)
             .font(.caption2.weight(.semibold))
             .tracking(1)
-            .foregroundStyle(.white.opacity(0.8))
+            .foregroundStyle(.white.opacity(FrontPage.Ink.eyebrow.opacity))
     }
 
     /// The years, to be touched. The dots they replace could not be: going back to 2016
@@ -548,31 +604,9 @@ struct HomeView: View {
     /// itself (`memoryYear`), not a position, so a chip simply sets it.
     private var yearPills: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(memoriesByYear, id: \.year) { group in
-                    let on = group.year == shown?.year
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.4)) { memoryYear = group.year }
-                    } label: {
-                        Text(String(group.year))
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(on ? Color.black : Color.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(on ? AnyShapeStyle(.white)
-                                           : AnyShapeStyle(.black.opacity(Theme.Scrim.chip)),
-                                        in: Capsule())
-                            // Inside the chip of the year on screen: it is the same piece of
-                            // information — which year, and how long it stays.
-                            .overlay(alignment: .bottom) { if on { turnProgress } }
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(group.year))
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                    .accessibilityHint("Afficher les souvenirs de cette année")
+            HStack(spacing: 12) {
+                ForEach(Array(memoriesByYear.enumerated()), id: \.element.year) { index, group in
+                    yearChip(group.year, turn: FrontPage.turn(of: index, shown: shownIndex))
                 }
             }
         }
@@ -580,26 +614,57 @@ struct HomeView: View {
         .scrollClipDisabled()
     }
 
-    /// Read from the clock rather than animated: an animation that a swipe interrupts has to
-    /// be unwound before it can restart. Twelve frames a second is plenty for a line this
-    /// short, and keeps a permanent timeline on the home screen cheap.
-    @ViewBuilder
-    private var turnProgress: some View {
-        if !reduceMotion {
-            TimelineView(.animation(minimumInterval: 1.0 / 12)) { context in
-                GeometryReader { proxy in
-                    Capsule()
-                        .fill(.black.opacity(0.35))
-                        .frame(width: proxy.size.width
-                               * Self.turnFraction(since: turnStarted, now: context.date))
-                }
-                .frame(height: 2)
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 4)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+    private func yearChip(_ year: Int, turn: FrontPage.Turn) -> some View {
+        let on = turn == .current
+        return Button {
+            withAnimation(.easeInOut(duration: 0.4)) { memoryYear = year }
+        } label: {
+            Text(String(year))
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(on ? Color.black : Color.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(on ? AnyShapeStyle(.white)
+                               : AnyShapeStyle(.black.opacity(Theme.Scrim.chip)),
+                            in: Capsule())
+                .overlay { contour(turn) }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(year))
+        .accessibilityValue(on ? "en cours" : "")
+        .accessibilityHint("Afficher les souvenirs de cette année")
+    }
+
+    /// The turn drawn around the chips: the year on screen fills its contour as its time runs
+    /// out, the years already shown keep theirs, quieter, the ones to come have none. Around
+    /// the chip rather than inside it, so the year itself stays plain to read. The contour is
+    /// read from the clock rather than animated: an animation that a swipe interrupts has to
+    /// be unwound before it can restart. With Reduce Motion nothing turns, so the year on
+    /// screen simply wears a full contour.
+    @ViewBuilder
+    private func contour(_ turn: FrontPage.Turn) -> some View {
+        Group {
+            switch turn {
+            case .seen:
+                ChipContour().stroke(.white.opacity(0.5), lineWidth: 1.5)
+            case .current where reduceMotion:
+                ChipContour().stroke(.white, lineWidth: 2)
+            case .current:
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                    ChipContour()
+                        .trim(from: 0, to: Self.turnFraction(since: turnStarted, now: context.date))
+                        .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                }
+            case .ahead:
+                EmptyView()
+            }
+        }
+        .padding(-3.5)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
     /// Ten taps on the logo. The count resets to zero as soon as a tap keeps it waiting:
     /// without that, ten absent-minded presses spread over a week would eventually open the
@@ -1185,12 +1250,34 @@ private struct LibraryRow: View {
     }
 }
 
+/// A capsule drawn from the middle of its top edge, clockwise, so a trim of it fills the way
+/// a clock's hand turns. `Capsule`'s own path starts elsewhere, and its trim would set off
+/// from a corner.
+private struct ChipContour: Shape {
+    func path(in rect: CGRect) -> Path {
+        let radius = min(rect.width, rect.height) / 2
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - radius, y: rect.minY))
+        path.addRelativeArc(center: CGPoint(x: rect.maxX - radius, y: rect.midY), radius: radius,
+                            startAngle: .degrees(-90), delta: .degrees(180))
+        path.addLine(to: CGPoint(x: rect.minX + radius, y: rect.maxY))
+        path.addRelativeArc(center: CGPoint(x: rect.minX + radius, y: rect.midY), radius: radius,
+                            startAngle: .degrees(90), delta: .degrees(180))
+        path.closeSubpath()
+        return path
+    }
+}
+
 /// A photograph the width of the screen. The grid's thumbnail comes first — usually already
 /// on disk, so the page never opens on an empty rectangle — and a sharper one replaces it:
 /// 400 px stretched over 1260 is visibly soft. Without the box the first one simply stays.
 private struct HeroPhoto: View {
     let item: Item
     let client: FreeboxClient
+    /// The first thumbnail to arrive, reduced to the grid the veils are measured on. Never the
+    /// original: the 400 px one is already decoded, and a few dozen patches is all it takes.
+    let onTone: (String, ReadableVeil.Tone) -> Void
 
     /// Long side, in pixels: a landscape photo filling a portrait frame of 420 × 530 pt at 3x.
     private static let side: CGFloat = 1600
@@ -1214,15 +1301,28 @@ private struct HeroPhoto: View {
             .clipped()
             .accessibilityHidden(true)
             .task(id: item.path) {
+                var measured = false
                 if let quick = await ThumbnailPipeline.shared.thumbnail(for: item, client: client) {
                     guard !Task.isCancelled else { return }
                     withAnimation(.easeOut(duration: 0.18)) { image = quick }
+                    measured = await measure(quick)
                 }
                 guard let sharp = await ThumbnailPipeline.shared.thumbnail(
                     for: item, client: client, maxPixel: Self.side),
                       !Task.isCancelled else { return }
                 image = sharp
+                if !measured { _ = await measure(sharp) }
             }
+    }
+
+    private func measure(_ image: UIImage) async -> Bool {
+        guard let cgImage = image.cgImage,
+              let tone = await Task.detached(priority: .userInitiated, operation: {
+                  ReadableVeil.tone(of: cgImage)
+              }).value,
+              !Task.isCancelled else { return false }
+        onTone(item.path, tone)
+        return true
     }
 }
 /// The first launch, when the app has nothing of the owner's to show. One of the three places
