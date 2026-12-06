@@ -3114,6 +3114,40 @@ actor IndexStore {
         return try memories(day, before: today, limit: limit)
     }
 
+    /// What `memories(on:before:)` would show, counted per year rather than listed: the
+    /// morning notification says how much there is and when, and shows none of it. Newest
+    /// year first, like the card.
+    func memoryYears(on day: MonthDay, before today: Date) throws -> [YearTally] {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("""
+            SELECT CAST(strftime('%Y', fi.capture, 'unixepoch', 'localtime') AS INTEGER) AS annee,
+                   sum(fi.kind = 1), sum(fi.kind = 2)
+            FROM file fi WHERE \(Self.memoryFilter)
+            GROUP BY annee ORDER BY annee DESC
+            """, into: &statement)
+        bind(statement, 1, day.key)
+        sqlite3_bind_double(statement, 2,
+                            Calendar.current.startOfDay(for: today).timeIntervalSince1970)
+        var years: [YearTally] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            years.append(YearTally(year: Int(sqlite3_column_int64(statement, 0)),
+                                   photos: Int(sqlite3_column_int64(statement, 1)),
+                                   videos: Int(sqlite3_column_int64(statement, 2))))
+        }
+        return years
+    }
+
+    /// One filter for the card and for the notification that sends people to it: a morning
+    /// that promises three photos must open on those three. `?1` is the day's key, `?2` the
+    /// start of today.
+    private static let memoryFilter = """
+        fi.kind IN (1, 2) AND fi.capture IS NOT NULL AND fi.live = 0
+          AND fi.capture < ?2
+          AND strftime('%m-%d', fi.capture, 'unixepoch', 'localtime') = ?1
+        """
+
     private func memories(_ today: Date, limit: Int) throws -> [Item] {
         try memories(MonthDay(today), before: today, limit: limit)
     }
@@ -3124,9 +3158,7 @@ actor IndexStore {
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
         try prepare(Self.fileColumns + """
-             WHERE fi.kind IN (1, 2) AND fi.capture IS NOT NULL AND fi.live = 0
-               AND fi.capture < ?2
-               AND strftime('%m-%d', fi.capture, 'unixepoch', 'localtime') = ?1
+             WHERE \(Self.memoryFilter)
              ORDER BY fi.capture DESC, d.path, fi.name LIMIT ?3
             """, into: &statement)
         bind(statement, 1, day.key)

@@ -47,6 +47,15 @@ struct MonthDay: Hashable, Sendable {
         MonthDay(month: month, day: min(max(newDay, 1), Self.days(in: month)))!
     }
 
+    /// Back from `key`, the form a link carries. Strict: a day no year has is refused here
+    /// rather than clamped, since a link that names one was not written by Keo.
+    init?(key: String) {
+        let parts = key.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts.allSatisfy({ $0.count == 2 }),
+              let month = Int(parts[0]), let day = Int(parts[1]) else { return nil }
+        self.init(month: month, day: day)
+    }
+
     /// `MM-DD`, the shape `strftime('%m-%d', …)` produces.
     var key: String {
         (month < 10 ? "0" : "") + String(month) + "-" + (day < 10 ? "0" : "") + String(day)

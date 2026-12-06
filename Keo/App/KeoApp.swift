@@ -13,7 +13,10 @@ struct KeoApp: App {
     @State private var link: DeepLink?
     @Environment(\.scenePhase) private var scenePhase
 
-    init() { PeriodicDiscovery.register() }
+    init() {
+        PeriodicDiscovery.register()
+        NotificationTap.shared.install()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -55,7 +58,14 @@ struct KeoApp: App {
             // the keychain sometimes takes minutes. On return, retry silently.
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
+                await MorningNotifications.replan()
                 await store.retryWithFreshToken()
+            }
+            // A pass that ends rewrites what the mornings ahead hold. The background
+            // discovery replans on its own, since nothing here runs while the app sleeps.
+            .onChange(of: indexer.state.isRunning) { was, now in
+                guard was, !now else { return }
+                Task { await MorningNotifications.replan() }
             }
             // Independent of the Freebox pairing: favourites can come back from iCloud
             // before the box has ever answered.
@@ -69,6 +79,11 @@ struct KeoApp: App {
             // Indexation screen and the home row start out mute on every launch.
             .task { await indexer.restoreLastPass() }
             .onOpenURL { link = DeepLink($0) }
+            .onReceive(NotificationTap.shared.$link) { tapped in
+                guard let tapped else { return }
+                link = tapped
+                NotificationTap.shared.link = nil
+            }
             // Zero-sized, and the only place a shake is heard. It gives up first responder
             // to any text field that wants it, which is right: while typing, a shake belongs
             // to the field's own undo.
@@ -254,12 +269,14 @@ private struct Shelf: View {
     /// A sheet rather than a push: the statistics are the same screen whichever tab is open,
     /// and pushing them would bury them under whatever stack happened to be in front.
     @State private var showingStats = false
+    /// The day a notification asked Home to show, until Home has taken it.
+    @State private var homeDay: MonthDay?
 
     var body: some View {
         TabView(selection: selection) {
             Tab(value: Place.home) {
                 NavigationStack(path: $homePath) {
-                    HomeView(client: client, boxName: boxName)
+                    HomeView(client: client, boxName: boxName, askedDay: $homeDay)
                 }
                 .environment(\.stackPath, $homePath)
             } label: {
@@ -334,7 +351,9 @@ private struct Shelf: View {
             UndoBanner().padding(.bottom, 8)
         }
         .sheet(isPresented: $showingStats) { StatsView(client: client) }
-        .onChange(of: link) { _, now in
+        // Initial too: a notification tapped while Keo was not running lands before the
+        // shelf exists, and would otherwise wait for the next link to be read.
+        .onChange(of: link, initial: true) { _, now in
             guard let now else { return }
             open(now)
             link = nil
@@ -346,7 +365,7 @@ private struct Shelf: View {
         }
     }
 
-    /// A tap on a widget. Deliberately resets the stack before pushing: arriving six levels
+    /// A tap on a widget or a notification. Deliberately resets the stack before pushing: arriving six levels
     /// deep under whatever was open last is not what "open this folder" means.
     private func open(_ link: DeepLink) {
         switch link {
@@ -360,6 +379,11 @@ private struct Shelf: View {
             searchSeed = SearchQuery(period: .between(day, day))
         case .statistics:
             showingStats = true
+        case .onThisDay(let day):
+            showingStats = false
+            place = .home
+            homePath = NavigationPath()
+            homeDay = day
         }
     }
 

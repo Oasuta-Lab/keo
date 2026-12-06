@@ -249,6 +249,50 @@ To check by hand, on the device:
 9. VoiceOver: the line reads « Choisir un autre jour » or « Jour affiché : … », the wheels
    are adjustable, the card still announces « 25 décembre 2019 » as a button.
 
+### A reminder in the morning
+
+« Ce jour-là » only works if someone opens it on the day. A notification at **9 h** says what
+the day holds — « Il y a 3 ans, ce jour-là… », « 12 photos du 7 décembre 2023 à revoir. » —
+and a tap opens Home on that day's card.
+
+- **Silent on an empty day.** A repeating trigger carries one fixed text and rings every day;
+  so the mornings are planned ahead instead, one `UNCalendarNotificationTrigger` each, for
+  the next seven (`MorningPlan`, `Keo/Media/`). A morning with nothing in the index gets
+  nothing.
+- **Planned again, often.** On every opening, after every indexing pass, and at the end of the
+  periodic background discovery. A week is the horizon only for someone who stopped opening
+  Keo, and a reminder that fades after a week of silence is not nagging.
+- **The count is the card's.** `IndexStore.memoryYears(on:before:)` shares its SQL filter
+  with the card's query: capture date only, this morning's own photos excluded. A
+  notification that promises three photos opens on those three.
+- **Asked when it means something.** Not at first launch: a line under the card, **Me le
+  rappeler chaque matin**, asks iOS once. After any answer the line gives way to a bell beside
+  « Choisir un autre jour »: filled when mornings ring, a tap offers **Ne plus me rappeler**;
+  struck through when they do not, a tap turns them back on, or opens Settings when iOS
+  holds the refusal.
+- **Local, and nothing else.** No server, no push, nothing read from or written to the NAS.
+- **The tap goes through `DeepLink`** (`keo://onthisday?day=MM-DD`), into Home's stack with
+  no destination of its own: the day becomes a `DayChoice`, so the next day is today again.
+
+To check by hand, on the device (none of this has been seen on one yet):
+
+1. Home → **Me le rappeler chaque matin** → iOS asks → **Autoriser**. The line becomes a filled
+   bell. Settings → Notifications → Keo is on.
+2. See it ring without waiting a night: with Keo closed, Settings → Général → Date et heure →
+   uncheck « Réglage automatique », set the clock to 8 h 59 on a day known to have memories,
+   open and close Keo (it plans on opening), lock the phone. At 9 h the notification shows,
+   with the right years and counts. Set the clock back to automatic afterwards.
+3. Tap it: Keo opens on Home, the card shows that day (eyebrow « LE … » if the clock is back
+   to another day, « CE JOUR-LÀ » otherwise), the counts match the notification.
+4. Same tap with Keo killed beforehand: same landing, not the last screen.
+5. Same tap with Keo open on a folder three levels deep in Accueil: back to Home's root.
+6. A day with no memories: set the clock to 8 h 59 that day; nothing at 9 h.
+7. Filled bell → **Ne plus me rappeler**: the bell is struck through, and step 2 rings nothing.
+8. Refuse at the iOS prompt (delete the app and install it again to get the prompt back): the bell is struck through;
+   a tap on it opens Keo's notification settings.
+9. Keo open at 9 h: the banner still shows.
+10. VoiceOver: « Rappel du matin activé / désactivé », and the invitation reads its hint.
+
 ### The Pinned tab goes away
 
 A pin is an **accelerator, not a destination**, and parking an accelerator in a destination
