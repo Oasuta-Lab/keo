@@ -16,7 +16,8 @@ final class Undoer: ObservableObject {
         let id = UUID()
         /// Already in the past tense, and counted: "3 favoris retirés".
         let label: String
-        let revert: @Sendable () async -> Void
+        /// Nil for a notice: something happened that this banner cannot take back.
+        let revert: (@Sendable () async -> Void)?
     }
 
     /// Shown for a few seconds. Separate from the stack because the banner is about the last
@@ -56,13 +57,28 @@ final class Undoer: ObservableObject {
         }
     }
 
+    /// Says what just happened, with nothing to undo: a batch moved to Keo's trash is not
+    /// taken back from here. It also empties the stack — a step recorded before the batch
+    /// would bring back into the pile a file that is no longer where it was.
+    func notify(_ label: String) {
+        stack.removeAll()
+        banner = Step(label: label, revert: nil)
+        revision += 1
+        hide?.cancel()
+        hide = Task { [weak self] in
+            try? await Task.sleep(for: Self.linger)
+            guard !Task.isCancelled else { return }
+            self?.banner = nil
+        }
+    }
+
     func undo() {
-        guard !undoing, let step = stack.popLast() else { return }
+        guard !undoing, let step = stack.popLast(), let revert = step.revert else { return }
         undoing = true
         hide?.cancel()
         banner = nil
         Task {
-            await step.revert()
+            await revert()
             undoing = false
             revision += 1
         }
@@ -104,16 +120,20 @@ struct UndoBanner: View {
     var body: some View {
         if let step = undoer.banner {
             HStack(spacing: 12) {
-                Image(systemName: "arrow.uturn.backward")
+                Image(systemName: step.revert == nil ? "trash" : "arrow.uturn.backward")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Text(step.label)
                     .font(.footnote)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Button("Annuler") { undoer.undo() }
-                    .font(.footnote.weight(.semibold))
-                    .frame(minHeight: 44)
+                if step.revert != nil {
+                    Button("Annuler") { undoer.undo() }
+                        .font(.footnote.weight(.semibold))
+                        .frame(minHeight: 44)
+                } else {
+                    Color.clear.frame(width: 0, height: 44)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 2)

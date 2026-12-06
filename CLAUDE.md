@@ -5,21 +5,31 @@ When in doubt about a design intent, read the matching section of the README.
 
 ## 1. Non-negotiable rule
 
-**Keo never touches the data on the NAS.** No moving, no modifying, no deleting, no creating.
-Never, under any pretext, even when asked in passing.
+**Keo never destroys anything on the NAS.** The one thing it does there besides reading is
+put a file into `Corbeille Keo`. No deleting, no renaming, no overwriting, no writing of
+content, no folder moved. Never, under any pretext, even when asked in passing. Emptying the
+trash is done by hand, outside Keo; there is no `fs/rm` in the app, and adding one is a
+decision for the owner, in its own PR that changes this section and the check.
 
 This is structural, not declarative:
 
-- `ReadOnlyTransport` (`Keo/Freebox/Transport.swift`) is the only door to the NAS and
-  exposes neither an HTTP method nor a request body. Writing would require adding a method to
-  that type. Do not do it.
-- The only `httpMethod = "POST"` in the app is the login handshake, in
-  `LoginTransport`.
-- `checkNothingWritesToTheNAS()` in `Tests/main.swift` re-reads the sources and fails if a
-  `PUT`/`DELETE`/`PATCH`/`MOVE` or an `fs/mv`, `fs/rm`, `fs/mkdir`… route appears anywhere
-  other than in a comment.
+- `ReadOnlyTransport` (`Keo/Freebox/Transport.swift`) stays the only door of the read path
+  and exposes neither an HTTP method nor a request body.
+- `TrashTransport` (`Keo/Freebox/TrashTransport.swift`) is the only door that writes, and it
+  knows two routes, written in the type: `fs/mkdir` and `fs/mv` in `skip` mode. Its arguments
+  cannot be made by hand: a `ListedFile` only comes out of a fresh `fs/ls` (never a folder,
+  never a link), a `TrashFolder` only out of an `fs/info` under `/<volume>/Corbeille Keo/`.
+  Every move therefore has one end in the trash.
+- The only two `httpMethod = "POST"` in the app are the login handshake, in `LoginTransport`,
+  and `TrashTransport`.
+- `checkKeoOnlyMovesToItsTrash()` in `Tests/main.swift` re-reads the sources and fails if
+  `PUT`/`DELETE`/`PATCH`/`MOVE`, `fs/rm`, `fs/rename`, `fs/cp`, `fs/archive`… appear anywhere,
+  if `fs/mv` or `fs/mkdir` appear outside `TrashTransport.swift`, if a POST or a request body
+  appears outside the two files above, if `overwrite`, `both` or `recent` appear at all, and
+  if `KeoWidget/` reaches the network in any way. It also proves it bites, on a copy of the
+  tree with each violation slipped in.
 
-Never weaken, bypass or "temporarily" disable any of the three.
+Never weaken, bypass or "temporarily" disable any of them.
 
 ## 2. Before saying it is done
 
@@ -30,13 +40,13 @@ list, do it here and nowhere else.
 rm -f /tmp/keocheck   # otherwise a failed compile re-runs the old binary and lies
 swiftc -swift-version 6 -D DEBUG \
   Keo/Freebox/Item.swift Keo/Freebox/MediaSection.swift Keo/Freebox/Transport.swift \
-  Keo/Freebox/FreeboxClient.swift Keo/Freebox/VideoAsset.swift \
+  Keo/Freebox/FreeboxClient.swift Keo/Freebox/VideoAsset.swift Keo/Freebox/TrashTransport.swift \
   Keo/Downloads/DownloadJob.swift \
   Keo/Media/DiskCache.swift Keo/Media/PreviewPolicy.swift Keo/Media/FolderStamp.swift \
   Keo/Media/WalkOutcome.swift Keo/Media/SearchQuery.swift Keo/Media/Statistics.swift \
   Keo/Media/LivePhotos.swift Keo/Media/FolderExclusion.swift Keo/Media/FilenameDate.swift \
   Keo/Media/IndexStore.swift Keo/Media/PrefetchWindow.swift Keo/Media/Plural.swift \
-  Keo/Media/VideoDate.swift Keo/Media/WalkSummary.swift Keo/Media/LastPass.swift Keo/Media/WidgetManifest.swift Keo/Media/MonthDay.swift Keo/Media/MorningPlan.swift Keo/Media/CacheEncoding.swift Keo/Media/DiscardPile.swift Keo/Sync/SyncModel.swift \
+  Keo/Media/VideoDate.swift Keo/Media/WalkSummary.swift Keo/Media/LastPass.swift Keo/Media/WidgetManifest.swift Keo/Media/MonthDay.swift Keo/Media/MorningPlan.swift Keo/Media/CacheEncoding.swift Keo/Media/DiscardPile.swift Keo/Media/TrashPlan.swift Keo/Media/TrashBatch.swift Keo/Sync/SyncModel.swift \
   Keo/UI/MediaDate.swift Keo/UI/RailLayout.swift Keo/UI/BrowserSource.swift \
   Keo/UI/DeepLink.swift Keo/UI/HumanDate.swift Keo/UI/IndexingLine.swift \
   Keo/UI/Climb.swift \
@@ -45,7 +55,7 @@ swiftc -swift-version 6 -D DEBUG \
   Tests/stats.swift Tests/widget.swift Tests/links.swift Tests/live.swift Tests/dates.swift \
   Tests/exclusions.swift Tests/prefetch.swift Tests/previews.swift Tests/summary.swift \
   Tests/indexation.swift Tests/breadcrumb.swift Tests/videorange.swift Tests/onthisday.swift \
-  Tests/reminders.swift Tests/thumbformat.swift Tests/discards.swift \
+  Tests/reminders.swift Tests/thumbformat.swift Tests/discards.swift Tests/trash.swift \
   -o /tmp/keocheck && /tmp/keocheck
 ```
 

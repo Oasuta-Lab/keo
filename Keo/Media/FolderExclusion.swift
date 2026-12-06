@@ -28,6 +28,7 @@ enum FolderExclusion {
         "$recycle.bin",              // the Windows recycle bin, as it appears on a share
         "system volume information", // Windows per-volume metadata, written to every share
         "lost+found",                // what fsck puts back, never what someone put there
+        KeoTrash.name.lowercased(),  // Keo's own trash: still browsable, out of every count
     ]
 
     static func excludes(folder name: String) -> Bool {

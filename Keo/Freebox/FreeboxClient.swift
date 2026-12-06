@@ -106,6 +106,7 @@ actor FreeboxClient {
     private let appToken: String
     private let read: ReadOnlyTransport
     private let login: LoginTransport
+    private let trash: TrashTransport
 
     private var sessionToken: String?
     /// Coalesces concurrent opens. Without it, a grid that fires fifty thumbnail requests at
@@ -131,6 +132,7 @@ actor FreeboxClient {
         let session = ReadOnlyTransport.makeSession()
         self.read = ReadOnlyTransport(session: session)
         self.login = LoginTransport(session: session)
+        self.trash = TrashTransport(read: read, base: endpoint.base)
     }
 
     // MARK: Reading
@@ -256,6 +258,54 @@ actor FreeboxClient {
 
     nonisolated func fileURL(_ path: String) -> URL {
         FreeboxPath.url(base: endpoint.base, suffix: "dl/\(FreeboxPath.encode(path))")
+    }
+
+    /// Whether the box answers now, within a few seconds. Away from home the hostname still
+    /// resolves, to a public address that never answers, and a request can hang far longer
+    /// than anyone waits for a button to appear.
+    func answers(within seconds: Double = 4) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask { (try? await self.list(Self.rootPath)) != nil }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(seconds))
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+    }
+
+    // MARK: Keo's trash — the only writes, through `TrashTransport`
+
+    func trashListing(of folder: String) async throws -> [ListedFile] {
+        try await authorized { token in try await trash.files(in: folder, token: token) }
+    }
+
+    func trashFolder(at path: String) async throws -> TrashFolder? {
+        try await authorized { token in try await trash.folder(at: path, token: token) }
+    }
+
+    func makeTrash(onVolume volume: String) async throws {
+        try await authorized { token in try await trash.makeTrash(onVolume: volume, token: token) }
+    }
+
+    func makeTrashFolder(named name: String, in parent: TrashFolder) async throws {
+        try await authorized { token in
+            try await trash.makeFolder(named: name, in: parent, token: token)
+        }
+    }
+
+    func moveToTrash(_ files: [ListedFile], into folder: TrashFolder) async throws -> TrashTaskID {
+        try await authorized { token in try await trash.move(files, into: folder, token: token) }
+    }
+
+    func unfinishedTrashMoves() async throws -> Set<String> {
+        try await authorized { token in try await trash.unfinishedMoves(token: token) }
+    }
+
+    func trashTask(_ id: TrashTaskID) async throws -> TrashTask {
+        try await authorized { token in try await trash.task(id, token: token) }
     }
 
     // MARK: Session

@@ -367,6 +367,15 @@ private struct Shelf: View {
         .task(priority: .utility) {
             await WidgetRenderer.refresh(client: client, indexing: indexer.state.isRunning)
         }
+        // A batch the app was killed in the middle of: two listings per folder say what the
+        // box really holds, and the index and the pile follow. Nothing is moved again.
+        .task(priority: .utility) {
+            guard let outcome = await TrashBatch.shared.resume(client: client,
+                                                               log: { trace($0) }),
+                  !(outcome.moved.isEmpty && outcome.stayed.isEmpty
+                    && outcome.vanished.isEmpty) else { return }
+            undoer.notify(outcome.summary)
+        }
         // What sits in the pile is hidden from the reminders and the widget as well, and
         // both were planned before it moved.
         .onChange(of: undoer.revision) { _, _ in

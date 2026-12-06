@@ -1,16 +1,15 @@
 // Checks for the logic that can silently lie, plus a guard on the one rule that must never
-// be broken: Keo never writes to the NAS.
+// be broken: Keo never destroys anything on the NAS, and the only thing it changes there is
+// putting a file into its own trash.
 //
 // Run from the repo root:
 //   rm -f /tmp/keocheck
-//   (la commande complète, tenue à jour, est dans README.md, section « Vérifier »)
+//   (la commande complète, tenue à jour, est dans CLAUDE.md, section 2)
 import Foundation
 
-// MARK: - The NAS is read-only
+// MARK: - Keo only moves to its trash
 
-/// Structural guarantee, re-checked against the sources so it cannot rot: nothing outside the
-/// login handshake may send a request that could alter the user's files.
-/// Scans code, not prose: the doc comments below name the very routes they forbid.
+/// Scans code, not prose: the doc comments name the very routes they forbid.
 func strippingComments(_ source: String) -> String {
     source.split(separator: "\n", omittingEmptySubsequences: false)
         .map { line -> Substring in
@@ -20,46 +19,176 @@ func strippingComments(_ source: String) -> String {
         .joined(separator: "\n")
 }
 
-func checkNothingWritesToTheNAS() {
+/// One source file as the scan sees it: its folder at the root of the repo, its name, its code.
+struct ScannedSource {
+    let root: String
+    let name: String
+    let code: String
+}
+
+/// Every way a source tree can break the rule, as readable French sentences; empty when the
+/// tree holds. Pure, so the check can be shown to bite on a tree made up for the occasion.
+///
+/// The structural guarantee it keeps from rotting: deleting, renaming, copying, overwriting
+/// cannot be expressed anywhere; moving and creating a folder exist only in the door that
+/// can only aim at Keo's trash; the only POSTs are the login handshake and that door; the
+/// widget extension can reach nothing at all.
+func trashDoorViolations(_ sources: [ScannedSource]) -> [String] {
+    let door = "TrashTransport.swift"
     let forbiddenVerbs = ["\"PUT\"", "\"DELETE\"", "\"PATCH\"", "\"MOVE\"", "\"MKCOL\"", "\"COPY\""]
-    let forbiddenRoutes = ["fs/mv", "fs/rm", "fs/rename", "fs/mkdir", "fs/copy", "fs/delete",
-                           "fs/archive", "fs/extract", "fs/chmod", "fs/cp"]
+    let forbiddenRoutes = ["fs/rm", "fs/rename", "fs/cp", "fs/copy", "fs/delete", "fs/archive",
+                           "fs/extract", "fs/chmod", "fs/repair", "fs/cat", "fs/hash"]
+    let forbiddenModes = ["\"overwrite\"", "\"both\"", "\"recent\"", "overwrite"]
+    let doorRoutes = ["fs/mv", "fs/mkdir"]
+    let doorLiterals: Set<String> = ["fs/mkdir/", "fs/mv/", "fs/ls/", "fs/info/", "fs/tasks/"]
 
-    // L'extension widget compte autant que l'app : un répertoire non parcouru rendrait la
-    // garantie déclarative au lieu de structurelle.
-    var sourceCount = 0
+    var violations: [String] = []
     var postSites: [String] = []
+    var bodySites: [String] = []
 
+    for source in sources {
+        let code = source.code
+        let name = source.name
+
+        if source.root == "KeoWidget" {
+            for reach in ["fs/", "httpMethod", "URLSession", "FreeboxClient", "TrashTransport"]
+            where code.contains(reach) {
+                violations.append("\(name) (widget) atteint « \(reach) » : l'extension ne touche à rien")
+            }
+        }
+        for verb in forbiddenVerbs where code.contains(verb) {
+            violations.append("\(name) emploie \(verb)")
+        }
+        for route in forbiddenRoutes where code.contains(route) {
+            violations.append("\(name) appelle \(route)")
+        }
+        for mode in forbiddenModes where code.contains(mode) {
+            violations.append("\(name) contient \(mode) : seul le mode « skip » existe")
+        }
+        if name != door {
+            for route in doorRoutes where code.contains(route) {
+                violations.append("\(name) appelle \(route) hors de \(door)")
+            }
+            for type in ["extension ListedFile", "extension TrashFolder"] where code.contains(type) {
+                violations.append("\(name) étend un type de la porte : \(type)")
+            }
+        }
+        let methods = code.components(separatedBy: "httpMethod").count - 1
+        if methods > 0 {
+            postSites += Array(repeating: name, count: methods)
+            let posts = code.components(separatedBy: "httpMethod = \"POST\"").count - 1
+            if posts != methods { violations.append("\(name) règle httpMethod sur autre chose que POST") }
+        }
+        let bodies = code.components(separatedBy: "httpBody").count - 1
+        bodySites += Array(repeating: name, count: bodies)
+
+        guard name == door else { continue }
+        var literals: Set<String> = []
+        var rest = code[...]
+        while let start = rest.range(of: "\"fs/") {
+            let tail = rest[start.upperBound...]
+            let end = tail.firstIndex(where: { $0 == "\\" || $0 == "\"" || $0 == "?" }) ?? tail.endIndex
+            literals.insert("fs/" + tail[..<end])
+            rest = tail[end...]
+        }
+        if !literals.isSubset(of: doorLiterals) {
+            violations.append("\(door) connaît des routes en trop : \(literals.subtracting(doorLiterals).sorted())")
+        }
+        let modes = code.components(separatedBy: "mode").count - 1
+        if modes != 1 || !code.contains("let mode = \"skip\"") {
+            violations.append("\(door) doit fixer un seul mode, « skip »")
+        }
+        let inits = code.split(separator: "\n").filter { $0.contains("init(") || $0.contains("init?(") }
+        if inits.count != 2 || !inits.allSatisfy({ $0.contains("fileprivate init?(_ entry: BoxEntry)") }) {
+            violations.append("\(door) : ListedFile et TrashFolder ne se construisent que depuis la box")
+        }
+    }
+
+    if postSites.sorted() != ["Transport.swift", door] {
+        violations.append("les POST autorisés sont le login et la porte de la corbeille, trouvés dans : \(postSites.sorted())")
+    }
+    if bodySites.sorted() != ["Transport.swift", door] {
+        violations.append("un corps de requête n'existe que dans le login et la porte, trouvé dans : \(bodySites.sorted())")
+    }
+    return violations
+}
+
+func scannedSources() -> [ScannedSource] {
+    var sources: [ScannedSource] = []
     for root in ["Keo", "KeoWidget"] {
         guard let walker = FileManager.default.enumerator(
             at: URL(fileURLWithPath: root), includingPropertiesForKeys: nil)
         else {
             assertionFailure("\(root) introuvable — lance le check depuis la racine du dépôt")
-            return
+            return []
         }
-
         for case let file as URL in walker where file.pathExtension == "swift" {
             guard let raw = try? String(contentsOf: file, encoding: .utf8) else { continue }
-            let text = strippingComments(raw)
-            sourceCount += 1
-            let name = file.lastPathComponent
-
-            for verb in forbiddenVerbs {
-                assert(!text.contains(verb), "\(name) emploie \(verb) : écriture possible sur le NAS")
-            }
-            for route in forbiddenRoutes {
-                assert(!text.contains(route), "\(name) appelle \(route) : écriture possible sur le NAS")
-            }
-            if text.contains("httpMethod = \"POST\"") { postSites.append(name) }
+            sources.append(ScannedSource(root: root, name: file.lastPathComponent,
+                                         code: strippingComments(raw)))
         }
     }
-
-    assert(sourceCount > 5, "le scan n'a vu que \(sourceCount) fichiers, il a dû rater l'arbre")
-    assert(postSites == ["Transport.swift"],
-           "le seul POST autorisé est la poignée de main de login, trouvé dans : \(postSites)")
+    return sources
 }
 
-checkNothingWritesToTheNAS()
+func checkKeoOnlyMovesToItsTrash() {
+    let sources = scannedSources()
+    // L'extension widget compte autant que l'app : un répertoire non parcouru rendrait la
+    // garantie déclarative au lieu de structurelle.
+    assert(sources.count > 5, "le scan n'a vu que \(sources.count) fichiers, il a dû rater l'arbre")
+    assert(sources.contains { $0.root == "KeoWidget" }, "le scan n'a pas lu KeoWidget/")
+    assert(sources.contains { $0.name == "TrashTransport.swift" }, "la porte de la corbeille a disparu du scan")
+    let found = trashDoorViolations(sources)
+    assert(found.isEmpty, "la règle du NAS est enfreinte :\n" + found.joined(separator: "\n"))
+
+    // Le check doit mordre : chaque façon d'enfreindre la règle, glissée dans une copie de
+    // l'arbre réel, doit être nommée.
+    func breaking(_ name: String, root: String = "Keo", _ code: String) -> [String] {
+        trashDoorViolations(sources + [ScannedSource(root: root, name: name, code: code)])
+    }
+    func patched(_ change: (String) -> String) -> [String] {
+        trashDoorViolations(sources.map {
+            $0.name == "TrashTransport.swift"
+                ? ScannedSource(root: $0.root, name: $0.name, code: change($0.code)) : $0
+        })
+    }
+    assert(breaking("Purge.swift", "let route = \"fs/rm/\"").contains { $0.contains("fs/rm") },
+           "un fs/rm hors de la porte doit faire échouer le check")
+    assert(!patched { $0 + "\nlet route = \"fs/rm/\"" }.isEmpty,
+           "un fs/rm dans la porte elle-même doit faire échouer le check")
+    assert(breaking("Sneaky.swift", "var r = URLRequest(url: u); r.httpMethod = \"POST\"")
+               .contains { $0.contains("POST autorisés") },
+           "un POST en dehors des deux fichiers autorisés doit faire échouer le check")
+    assert(!breaking("Sneaky.swift", "r.httpMethod = verb").isEmpty,
+           "un verbe HTTP passé en variable doit faire échouer le check")
+    assert(!breaking("Mover.swift", "let route = \"fs/mv/\"").isEmpty,
+           "fs/mv hors de la porte doit faire échouer le check")
+    assert(!breaking("Folders.swift", "let route = \"fs/mkdir/\"").isEmpty,
+           "fs/mkdir hors de la porte doit faire échouer le check")
+    for (name, code) in [("Rename.swift", "\"fs/rename/\""), ("Copy.swift", "\"fs/cp/\""),
+                         ("Zip.swift", "\"fs/archive/\""), ("Verb.swift", "m = \"DELETE\""),
+                         ("Put.swift", "m = \"PUT\""), ("Patch.swift", "m = \"PATCH\"")] {
+        assert(!breaking(name, code).isEmpty, "\(name) doit faire échouer le check")
+    }
+    for mode in ["overwrite", "both", "recent"] {
+        assert(!patched { $0.replacingOccurrences(of: "\"skip\"", with: "\"\(mode)\"") }.isEmpty,
+               "le mode \(mode) doit faire échouer le check")
+    }
+    assert(!patched { $0.replacingOccurrences(of: "case move = \"fs/mv/\"",
+                                             with: "case move = \"fs/mv/\"\n case wipe = \"fs/rm/\"") }.isEmpty,
+           "une route de plus dans la porte doit faire échouer le check")
+    assert(!patched { $0.replacingOccurrences(of: "fileprivate init?(_ entry: BoxEntry)",
+                                             with: "init?(_ entry: BoxEntry)") }.isEmpty,
+           "un ListedFile fabricable à la main doit faire échouer le check")
+    assert(!breaking("Helper.swift", "extension ListedFile { init(p: String) {} }").isEmpty,
+           "une extension qui fabriquerait un ListedFile doit faire échouer le check")
+    assert(!breaking("Spy.swift", root: "KeoWidget", "let s = URLSession.shared").isEmpty,
+           "le widget qui touche au réseau doit faire échouer le check")
+    assert(!breaking("Body.swift", "r.httpBody = data").isEmpty,
+           "un corps de requête hors des deux fichiers doit faire échouer le check")
+}
+
+checkKeoOnlyMovesToItsTrash()
 checkPrefetchWindow()
 checkDeepLinks()
 checkBreadcrumb()
@@ -723,6 +852,8 @@ try await checkIndexStore()
 try await checkMigration()
 try await checkFavourites()
 try await checkDiscardPile()
+try await checkTrash()
+checkTrashTypesCannotBeForged()
 try await checkSearch()
 try await checkNotes()
 try await checkLivePhotos()

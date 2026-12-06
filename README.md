@@ -6,21 +6,33 @@ Native iOS photo/video gallery for Freebox, through the Freebox OS API.
 SwiftUI, Swift 6 with strict concurrency, no external dependencies.
 
 This file explains **why** the code is the way it is. `CLAUDE.md` says **what applies**: the
-read-only rule, the check command, the conventions, and the traps that have already cost
+rule on the NAS, the check command, the conventions, and the traps that have already cost
 dearly.
 
 ## Non-negotiable rule
 
-**Keo never modifies anything on the NAS.** No moving, no renaming, no deleting, no writing.
-This is not an intention, it is a structural constraint:
+**Keo never destroys anything on the NAS.** The one thing it does there besides reading is
+put a file into `Corbeille Keo`, a visible folder at the root of the volume that the owner
+empties by hand. No deleting, no renaming, no overwriting, no writing of content, no folder
+moved. Until December 2026 the rule was « Keo never writes to the NAS »; the owner lifted it
+in this form, and only this form, so that the « À supprimer » pile can actually be emptied
+(see « Keo's trash » below). This is not an intention, it is a structural constraint:
 
-- `ReadOnlyTransport` is the only door to the NAS and exposes nothing but reads. No HTTP
-  method parameter, no request body. Writing would require adding a method to that type.
-- The login handshake, the only place that does a `POST`, lives in `LoginTransport`, out of
-  reach of the data path.
+- `ReadOnlyTransport` is still the only door of the read path and exposes nothing but reads.
+  No HTTP method parameter, no request body.
+- `TrashTransport` is the only door that writes. It knows two routes, `fs/mkdir` and `fs/mv`
+  in `skip` mode, written in the type; there is no generic request. What it accepts cannot be
+  made by hand: a `ListedFile` comes only out of a fresh `fs/ls` and is never a folder or a
+  link, a `TrashFolder` only out of an `fs/info` under `/<volume>/Corbeille Keo/`. Every move
+  has one end in the trash by construction.
+- The login handshake and `TrashTransport` are the only two places that do a `POST`.
 - `Tests/main.swift` reads the sources back and fails if a `PUT`/`DELETE`/`PATCH`/`MOVE`/
-  `MKCOL`/`COPY` or an `fs/mv`, `fs/rm`, `fs/rename`, `fs/mkdir`… route appears anywhere
-  other than in a comment. The widget extension is read back too.
+  `MKCOL`/`COPY`, an `fs/rm`, `fs/rename`, `fs/cp`, `fs/archive`… route, or the modes
+  `overwrite`, `both`, `recent` appear anywhere other than in a comment; if `fs/mv` or
+  `fs/mkdir` appear outside `TrashTransport.swift`; if a POST or a request body appears
+  outside the two doors. The widget extension is read back too, and may reach nothing. The
+  check then slips each of those violations into a copy of the tree and requires it to fail:
+  a guard nobody has seen bite is a guard nobody knows works.
 
 ## Running it
 
@@ -343,7 +355,7 @@ is a mascot you associate with emptiness.
 | Folder | Role |
 |---|---|
 | `Keo/App/` | Entry point, `Store` (session, pairing), Keychain, build stamp |
-| `Keo/Freebox/` | `Item` and `FolderContents`, transports, client, authenticated video asset |
+| `Keo/Freebox/` | `Item` and `FolderContents`, transports (read, login, trash), client, authenticated video asset |
 | `Keo/Media/` | Thumbnail pipeline, ImageIO decoding, LRU disk cache, date index |
 | `Keo/Downloads/` | Queue, camera roll, share sheet |
 | `Keo/Sync/` | CloudKit mirror of personalisation: record identity, engine |
@@ -647,6 +659,7 @@ that drifts between the two leaves rows nothing will ever delete.
 | `$RECYCLE.BIN` | the Windows recycle bin, as it appears on a share |
 | `System Volume Information` | Windows volume metadata, written on every share |
 | `lost+found` | what `fsck` pieces back together, never what someone put away |
+| `Corbeille Keo` | Keo's own trash: what the owner asked to be rid of must leave every count, the search, the timeline and the widget, while staying browsable to be put back |
 | any name starting with `.` | `.git`, `.svn`, `.venv`, `.build`, `.gradle`, `.next`, `.tox`, `.Trash`, `.Spotlight-V100`, `.fseventsd`, `.DS_Store`, `._*` |
 
 The comparison is **case-insensitive**: an SMB share is, so `NODE_MODULES` and
@@ -677,7 +690,7 @@ the one asked for here, and impossible to recover from with a finger.
 
 ### No settings screen
 
-No editable list, no switch. Eight names that cannot be photo folders, plus the dot rule, do
+No editable list, no switch. Nine names that cannot be photo folders, plus the dot rule, do
 not justify a screen nobody will open, and a misunderstood setting is exactly how photos get
 lost in silence. The only real failure mode, a rule grown too greedy, is already visible: the
 Indexation screen shows **"Dossiers techniques exclus"** (technical folders excluded) with
@@ -1046,8 +1059,9 @@ note's date, never the replay's, otherwise a stale note would pass for the fresh
 An emptied note is a **deleted** note, not a row containing `""` that search would surface on
 any query.
 
-Nothing is written on the NAS: a sidecar file next to the photo would be a write, and that is
-precisely what the app never does. Notes live in the index, next to the favourites, and go
+Nothing is written on the NAS: a sidecar file next to the photo would be writing content, and
+that is precisely what the app never does. Its only gesture on the NAS is putting a file into
+its trash. Notes live in the index, next to the favourites, and go
 through the same CloudKit mirror.
 
 The note is part of the item's text for search: writing "EDF bill" on a photo is the only way
@@ -1093,7 +1107,8 @@ uses for the same split. Tapping the active tab again goes back to its root, and
 bar shrinks on scroll so as to steal nothing from the grid.
 
 The word "collection" is deliberate: **nothing is created on the NAS**. "Album" would suggest
-a folder had been written on the box, which Keo never does.
+a folder had been written on the box; the only folders Keo ever creates are those of its
+trash.
 
 ### When a favourite disappears from the NAS
 
@@ -1136,10 +1151,10 @@ exactly like a folder.
 
 ## The "À supprimer" pile
 
-The owner wants to be able to get rid of files. Keo still never writes to the NAS, so the
-first step is a pile kept on the phone: **« Supprimer » sets a file aside**, and that is all.
-Emptying the pile into a « Corbeille Keo » on the box is a later, separate door, with its own
-change to the non-negotiable rule; nothing in this step touches `ReadOnlyTransport`.
+The owner wants to be able to get rid of files. The first step is a pile kept on the phone:
+**« Supprimer » sets a file aside**, and nothing else; the pile works away from home, which is
+two thirds of the time. Emptying it into « Corbeille Keo » on the box is the separate door
+described in the next section, the only one that changes the NAS.
 
 - **The gesture.** First slot of the viewer's capsule, last line of a grid's long-press menu,
   first action of the selection bar. A file at a time, any kind, **never a folder**: folder
@@ -1169,7 +1184,8 @@ change to the non-negotiable rule; nothing in this step touches `ReadOnlyTranspo
   while the pile is not empty. It opens an ordinary `BrowserView` on `BrowserSource.discards`,
   pushed through `\.stackPath` like every grid (no new destination). « Tout remettre » in the
   toolbar, « Remettre » per file (menu, selection, viewer). A still comes back with the video
-  that left with it. There is deliberately no « Déplacer dans la corbeille » yet.
+  that left with it. « Déplacer dans la corbeille », at the foot of that grid, is the next
+  section.
 - **Widget and reminders.** The pile's revision is part of the widget's render signature, and a
   change to the pile replans the mornings, so neither waits for the next pass.
 
@@ -1194,6 +1210,183 @@ On the device, box reachable or not (nothing here needs it):
    without it.
 9. Kill and relaunch: the pile is still there. On a second device on the same iCloud account,
    the pile is empty.
+
+## Keo's trash
+
+The pile is emptied into **« Corbeille Keo »**, a visible folder at the root of the volume,
+and nowhere else. The box has no trash of its own and `fs/rm` is final, so Keo never calls it:
+it **moves**, on the same volume, and the owner empties the trash by hand from the Finder or
+Freebox OS. The worst a bug can do is put a file in the wrong place, where it stays intact.
+
+**The door.** `TrashTransport` (`Keo/Freebox/TrashTransport.swift`) is the only type that
+changes the NAS. Two routes, a closed enumeration: `fs/mkdir` and `fs/mv`, the latter with
+`mode` fixed to `skip` (whatever already sits at the destination stays, and so does the file
+that would have replaced it). No generic request. Its arguments come only from the box:
+
+- `ListedFile`, out of a fresh `fs/ls`, carrying the path **exactly as the box spelled it**
+  in base64. The documentation insists that two Unicode spellings of « Spécial » are two
+  files; a path rebuilt from the index is never sent back. Folders and links never become one.
+- `TrashFolder`, out of an `fs/info` on a path under `/<volume>/Corbeille Keo/` that the box
+  confirms is a real directory, not a link. `..`, `.` and separators are refused before any
+  request.
+
+So a move always has one end in the trash, by type. The compiler is part of the guarantee:
+`checkTrashTypesCannotBeForged` asks it to compile code that fabricates either type from a
+string, or calls a route the door does not expose, and requires a refusal.
+
+**The trash mirrors the tree.** `/NAS/Perso/Photos/IMG_1234.HEIC` goes to
+`/NAS/Corbeille Keo/2026-12-06 11h42/Perso/Photos/IMG_1234.HEIC`. No name can collide within a
+batch, the way back can be read in the trash itself by any device or by the Finder, and Keo
+writes no manifest on the NAS, which would be writing content. One trash per volume, derived
+from the first component of the path: a move across volumes would be a copy then a delete.
+
+**A batch, in order** (`TrashBatch`, Foundation only):
+
+1. `TrashPlan` decides, purely: which files, grouped by source folder (one `fs/mv` each), into
+   which folder of the trash, and which Live videos go along — the pile's own rule,
+   `DiscardPile.companion`, re-judged at the last moment in case an identifier was read since.
+   A still and its video share a folder, hence a call and a destination.
+2. A fresh listing of the source folder. Only what it shows **with the size the index knows**
+   is moved; a file replaced or gone since is left out and stays in the pile. Names are
+   compared **byte for byte**: Swift's `String` equality holds a composed and a decomposed
+   « é.jpg » equal, the box holds them apart, and matching the wrong one would move a file
+   nobody chose.
+3. The intention, in `trash_intent`, **before** the request: one row per file.
+4. The trash's folders, one level at a time, each believed only once `fs/info` confirms it.
+   A `mkdir` that fails because the folder exists is fine; one that succeeds over nothing is
+   not.
+5. `fs/mv`, then `fs/tasks/{id}` until `done` or `failed`. A move the box has not finished
+   after two minutes (queued behind another task, paused in Freebox OS) or whose answer was
+   lost is **not judged**: if `fs/tasks/` still lists a move into that folder, or cannot be
+   read, the journal stays open. Judging it would call "stayed" a file the box is about to
+   move, and close the only record that could catch it.
+6. Fresh listings of the source and the destination. **The index follows what the box shows,
+   never the answer to the request**: gone from the source and present in the trash is moved;
+   still in the source is not, whatever the task said; gone from both is « introuvable »,
+   counted apart. One transaction removes the moved rows from `file`, `arrival` and `discard`,
+   clears the source folder's stamp so the next pass relists it, and closes the journal.
+
+Nothing in the indexing lifecycle is touched: no sweep, no completion path, only rows removed
+and a stamp cleared, which the normal pass already knows how to handle.
+
+**A kill in the middle** leaves rows in `trash_intent`. At the next launch, with the box
+reachable, `TrashBatch.resume` asks `fs/tasks/` first, leaves alone any move the box has not
+finished, then lists the two folders of each other interrupted move and settles them with the
+same verdict. It never moves anything again: a file still at its source stays in the
+pile. Only intentions older than the current process are considered, so a launch cannot
+settle a batch it is itself running. The journal survives « Tout relire depuis zéro »: it
+describes the NAS, not the index.
+
+**What is kept.** Favourites, notes and collections are keyed on the path and nothing purges
+them: putting a file back must find them again. The confirmation says how many are concerned.
+
+**The gesture.** At the foot of the pile's grid, **« Déplacer dans la corbeille »**, shown only
+once the box has answered a listing within four seconds (away from home the hostname still
+resolves, to an address that never answers). One confirmation for the whole batch: « 42
+fichiers · 1,2 Go iront dans « Corbeille Keo » sur la Freebox. Rien n'est effacé : la corbeille
+se vide à la main… Dont 3 favoris, 2 fichiers avec une note et 31 vidéos de Live Photos. »
+The banner then says « N fichiers dans la corbeille », and what did not go, apart. « Rien n'a
+été déplacé » is said only when that was verified; a move nobody could check is announced as
+« Lot à vérifier au prochain lancement ». It has no
+« Annuler »: putting a batch back is the next step (iteration 3), and the undo stack is
+emptied, since an earlier « Remettre » would otherwise put back into the pile a file that is
+no longer where it was. The pile's revision moves, so the widget redraws and the mornings are
+replanned at once.
+
+**Excluded from the index, still browsable.** `Corbeille Keo` joins `FolderExclusion`: out of
+search, the timeline, « Ce jour-là », statistics and the widget, but it opens in Parcourir like
+any excluded folder, which is where putting back will live. `exclusionVersion` moves to 2, so a
+device that indexed a trash made elsewhere before this version forgets it once.
+
+### What the box does, verified on /NAS/Keo-test
+
+On 6 December 2026, in a folder of copies the owner made for the purpose, with a separate
+app (« Keo banc d'essai ») paired on the box so that Keo's own token was never re-paired, and
+writes refused by the bench script outside `/NAS/Keo-test` and `/NAS/Corbeille Keo`. The four
+points the study left to the box:
+
+| Question | What the box did |
+|---|---|
+| Is `explorer` enough for `fs/mkdir` and `fs/mv`? | Yes. The bench app has `explorer` and not `settings`; `mkdir` answered `success` with the new folder's base64 path as `result` (the documentation shows none), `mv` started a task that ended `done`. Keo's own token asks for nothing more |
+| Is a move on one volume a rename? | Yes. 0.03 to 0.5 s from POST to `done`, `total_bytes` 0, size unchanged, and the file's modification date **kept** (`1796561311` before and after) |
+| What does `fs/mv` do when `dst` does not exist? | **It renames the file to `dst`**, Unix style: `FAC000733.pdf` moved to `/NAS/Keo-test/absent` became a file called `absent`, and the task said `done`, `error: none`. Hence the rule: create the folder, confirm it with `fs/info`, and only then move into a `TrashFolder` — a type that cannot name a folder the box has not confirmed |
+| What happens to the source folder? | Its modification date moves to the instant of the move (`1796561900` → `1796561971` → `1796561987`). This box returns **no `filecount`**, neither in `fs/ls` nor in `fs/info`, so the walk's « this folder changed » rests on the date alone, which does move. Keo clears the folder's stamp after a batch anyway |
+
+Two more things the box showed: `fs/tasks` keeps `nfiles` and `nfiles_done` at 0 even for a
+finished move, and reports `src` / `dst` as clear paths rather than base64. Neither is used to
+decide anything: the listings after the move are.
+
+**A real batch, through Keo's own code** (`TrashPlan`, `TrashBatch`, `TrashTransport`,
+`IndexStore`, compiled as is on the Mac, only the app identifier swapped for the bench's): four
+files of `/NAS/Keo-test` set aside, including `Capture d’écran 2026-11-14 à 15.07.33.png`,
+whose name carries a typographic apostrophe and accents.
+
+```
+avant   /NAS/Keo-test : 13 fichiers, dont Capture d’écran….png, FAC000845.pdf,
+                        IMG_2870.HEIC, IMG_2871.HEIC ; /NAS/Corbeille Keo : path_not_found
+[keo] trash batch=2026-12-06 13h59 moves=1 files=4
+[keo] trash source=/NAS/Keo-test listed=13 kept=4 changed=[]
+[keo] trash mkdir path=/NAS/Corbeille Keo confirmed
+[keo] trash mkdir path=/NAS/Corbeille Keo/2026-12-06 13h59 confirmed
+[keo] trash mkdir path=/NAS/Corbeille Keo/2026-12-06 13h59/Keo-test confirmed
+[keo] trash mv task=3 state=done error=none done=0 ms=441
+[keo] trash settled source=/NAS/Keo-test moved=4 stayed=0 vanished=0
+après   /NAS/Keo-test : 9 fichiers, les quatre absents
+        /NAS/Corbeille Keo/2026-12-06 13h59/Keo-test : les quatre, mêmes tailles, mêmes dates
+        index : les quatre lignes retirées, pile vide, journal vide, dossier à relire
+```
+
+**From the iPhone, with Keo's own token** (build 196): the owner set aside `FAC001305.pdf`
+and `IMG_2873.HEIC` in Keo-test, opened « À supprimer », and confirmed.
+
+```
+[keo] 14:27:47.578 trash door reachable=true
+[keo] 14:28:00.749 trash batch=2026-12-06 14h27 moves=1 files=2
+[keo] 14:28:00.776 trash source=/NAS/Keo-test listed=8 kept=2 changed=[]
+[keo] 14:28:00.815 trash mkdir path=/NAS/Corbeille Keo/2026-12-06 14h27 confirmed
+[keo] 14:28:01.297 trash mkdir path=/NAS/Corbeille Keo/2026-12-06 14h27/Keo-test confirmed
+[keo] 14:28:01.645 trash mv task=5 state=done error=none done=0 ms=348
+[keo] 14:28:01.686 trash settled source=/NAS/Keo-test moved=2 stayed=0 vanished=0
+```
+
+Read back afterwards from the bench: both files in `…/2026-12-06 14h27/Keo-test/` with their
+sizes and dates, gone from Keo-test; the device's `index.sqlite` has an empty pile and an
+empty journal. So `explorer` is enough for Keo's own token too.
+
+The first build tested on the iPhone never showed the button: the probe was a `.task` on a
+`Group`, and a `Group` hands its modifiers to its children — of which there were none until
+the probe had answered. `TrashBar` now hangs it on a stack that always exists, and traces
+`trash door reachable=`.
+
+Not verified on the box: a Live Photo pair (the test folder held HEICs without their `.MOV`;
+the rule is checked in `Tests/`), and a kill in the middle of a batch on the device. Both are
+in the plan below.
+
+### Checking the trash by hand
+
+On the iPhone, at home, with a folder of copies of no value (never a real album):
+
+1. Set aside a photo, a Live Photo whose Live button plays, and a PDF of the test folder. Open
+   « À supprimer »: « Déplacer dans la corbeille » sits at the foot of the grid.
+2. Airplane mode, reopen the pile: the button does not appear. Back on the home Wi-Fi: it
+   appears within a few seconds.
+3. Tap it: one dialog, « Déplacer dans la Corbeille Keo ? », with the count, the weight and
+   « Dont 1 vidéo de Live Photos ». Favourite one file and add a note to another beforehand:
+   both are counted. « Annuler »: nothing happens, the pile is intact.
+4. Confirm: the banner says « 4 fichiers dans la corbeille » (photo, Live photo and its
+   video, PDF). The pile empties, the Home row disappears.
+5. Parcourir → the volume: « Corbeille Keo » → the batch folder named after the minute → the
+   original path → the four files. The test folder no longer shows them, from the Finder too.
+6. Search for the moved photo by name: nothing. « Ce jour-là », statistics and the widget no
+   longer count it.
+7. The favourite is still in Favoris (as « introuvable » once the folder has been relisted);
+   do not « Retirer » it if it will be put back.
+8. Kill the app during a batch of a few dozen files (swipe it away right after confirming),
+   relaunch at home: the banner says what reached the trash, the pile keeps what did not, and
+   `trace.log` has a `trash resumed` line.
+9. Set aside a file, replace it on the NAS by another of the same name and a different size
+   from the Finder, then empty the pile: « 1 resté dans la pile »; the new file is untouched.
+10. Empty the trash by hand from the Finder: Keo never offers to.
 
 ## iCloud sync of personalisation
 
@@ -1446,9 +1639,10 @@ does not ship*. A widget cannot be tapped towards a grid; all it knows is how to
   taille, ce n'est pas une empreinte" (same name and same size is not a fingerprint), four
   lines of section footer in the app. A small widget has room for the number and none for the
   caveat, and a number stripped of its caveat is precisely a number not to be believed.
-  Second, Keo will never write to the NAS: the "action" boils down to going to look at a list
-  and then deleting elsewhere. A chore displayed every day with no way to carry it out is not
-  actionable, it is guilt-inducing furniture.
+  Second, the action is not a widget's to take: Keo only puts files in its trash after one
+  confirmation in the app, and the trash is then emptied by hand. A chore displayed every day
+  on the home screen, with no way to carry it out from there, is not actionable, it is
+  guilt-inducing furniture.
 - **The most photographed day, the year that stands out.** These are historical records: they
   no longer change. And the one thing that changes every day in Keo already has its widget,
   "Ce jour-là", which does it with photos.
@@ -2014,10 +2208,11 @@ where the eye starts, the lightest where the thumb rests.**
 | 4 | Favourite | The most frequent, one tap, reversible: the best position. |
 | — | Live | Detached, in its own bubble. It does not change what is stored but what is on screen; not the same family. |
 
-Keo had an advantage here that no gallery has: **neither Edit nor Delete**, since the NAS is
-read-only. That held until the "À supprimer" pile (below): its slot is now the first of the
+Keo long had an advantage here that no gallery has: **neither Edit nor Delete**, since the NAS
+was read-only. That held until the "À supprimer" pile: its slot is now the first of the
 capsule, left of the export menu, the heaviest gesture where the eye starts and the thumb
-arrives last, at the opposite end from the heart. It still writes nothing on the NAS.
+arrives last, at the opposite end from the heart. The gesture itself still writes nothing on
+the NAS; only the pile's own « Déplacer dans la corbeille » does, and it destroys nothing.
 
 ### What changes visually
 
@@ -2301,7 +2496,8 @@ Statistics on a half-built index lie. Four mechanisms prevent that, and none is 
 "Doublons probables" (probable duplicates) carries its caveat in its title: **same name and
 same size** is not a fingerprint. Two different photos can coincide, and detecting otherwise
 would mean downloading the whole library. The section footer repeats it before talking about
-recoverable bytes; and Keo, in any case, will never delete anything on the box.
+recoverable bytes; and Keo, in any case, never deletes anything on the box: at most it puts a
+file in its trash, after a confirmation, and the owner empties the trash by hand.
 
 Finally: **every row leads somewhere.** A year opens the year's grid, a day opens the day, a
 subtree opens the folder, a duplicate group opens its real locations, a large file opens the
@@ -2413,9 +2609,18 @@ visible by eye on the device. `Tests/stats.swift` does the same for statistics: 
 root, subtrees weighed or not, the "undated" / "never read" separation, and duplicate
 grouping; all `GROUP BY`s whose errors go unseen, since they produce a plausible figure.
 
-Covers the read-only guarantee, the `{success, result}` envelope, path encoding, media
+Covers the guarantee on the NAS, the `{success, result}` envelope, path encoding, media
 classification, LRU eviction, progress arithmetic, and the whole pure part of iCloud sync
 (`Tests/sync.swift`); the CloudKit engine itself can only be tested by hand, see above.
+
+`Tests/trash.swift` covers Keo's trash: what counts as inside it, the plan (destinations
+mirroring the tree, folders parents first, the Live rule, the words of the confirmation), the
+door against a box stood in by a `URLProtocol` (folders and links never listed as files, `skip`
+and nothing else in the body, paths sent back as listed, every refusal made before any
+request), the verdict after a move, and the journal on the real SQLite: a batch interrupted by
+a kill, found again at the next launch, settled from two listings, favourites and notes left
+alone. `checkTrashTypesCannotBeForged` has the compiler refuse a hand-made `ListedFile` or
+`TrashFolder`.
 
 `Tests/exclusions.swift` pins the exclusion rule in both directions, what must leave the index,
 what must on no account leave it, case, then replays the clean-up against the real SQLite and
@@ -2458,6 +2663,10 @@ which is the "undated" / "not yet read" rule itself.
   without an EXIF thumbnail ImageIO decodes the truncated scan, half transparent (see
   "Thumbnail quality").
 - `fs/thumbnail` **does not exist**; the box generates no thumbnails.
+- `fs/mv` to a `dst` that does not exist **renames the file to that name** and reports the task
+  `done`, `error: none`. Always create and confirm the folder first (see « Keo's trash »).
+- `fs/mkdir` answers the created folder's base64 path in `result`, which the documentation
+  does not show; `fs/tasks` leaves `nfiles_done` at 0 on a finished move.
 - `AVURLAssetHTTPHeaderFieldsKey` is undocumented and iOS ignores it: AVFoundation has to go
   through an `AVAssetResourceLoaderDelegate` to carry `X-Fbx-App-Auth`.
 - `mafreebox.freebox.fr` resolves to a public IP: ATS needs a domain exception,
@@ -2473,6 +2682,13 @@ which is the "undated" / "not yet read" rule itself.
   all.
 - **No whole-folder download**; selection applies to files.
 - **Downloads in series**; a readable progress bar rather than maximum throughput.
+- **No way back from Keo yet.** A batch is put back from the Finder or Freebox OS, by moving
+  the files from `Corbeille Keo/<lot>/…` to the same path without the prefix; « Remettre en
+  place » in Keo is the next step. Until then, a favourite or a note on a file in the trash
+  shows as « introuvable » once its folder has been relisted, and « Retirer » would lose it.
+- **Keo never empties its trash**, by decision: it grows until someone empties it by hand.
+- **Any device of the household has the gesture**, the token being shared, and can put
+  another person's photos in the trash. The trash makes that repairable, not impossible.
 - **A Live video left behind by the pile stays hidden from search and the shelves.** The grid
   re-pairs the folder and shows it again, but the index's `live` column still marks it a
   companion; it resurfaces there the day its still is really gone from the NAS.
