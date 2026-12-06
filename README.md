@@ -1336,9 +1336,31 @@ après   /NAS/Keo-test : 9 fichiers, les quatre absents
         index : les quatre lignes retirées, pile vide, journal vide, dossier à relire
 ```
 
+**From the iPhone, with Keo's own token** (build 196): the owner set aside `FAC001305.pdf`
+and `IMG_2873.HEIC` in Keo-test, opened « À supprimer », and confirmed.
+
+```
+[keo] 14:27:47.578 trash door reachable=true
+[keo] 14:28:00.749 trash batch=2026-12-06 14h27 moves=1 files=2
+[keo] 14:28:00.776 trash source=/NAS/Keo-test listed=8 kept=2 changed=[]
+[keo] 14:28:00.815 trash mkdir path=/NAS/Corbeille Keo/2026-12-06 14h27 confirmed
+[keo] 14:28:01.297 trash mkdir path=/NAS/Corbeille Keo/2026-12-06 14h27/Keo-test confirmed
+[keo] 14:28:01.645 trash mv task=5 state=done error=none done=0 ms=348
+[keo] 14:28:01.686 trash settled source=/NAS/Keo-test moved=2 stayed=0 vanished=0
+```
+
+Read back afterwards from the bench: both files in `…/2026-12-06 14h27/Keo-test/` with their
+sizes and dates, gone from Keo-test; the device's `index.sqlite` has an empty pile and an
+empty journal. So `explorer` is enough for Keo's own token too.
+
+The first build tested on the iPhone never showed the button: the probe was a `.task` on a
+`Group`, and a `Group` hands its modifiers to its children — of which there were none until
+the probe had answered. `TrashBar` now hangs it on a stack that always exists, and traces
+`trash door reachable=`.
+
 Not verified on the box: a Live Photo pair (the test folder held HEICs without their `.MOV`;
-the rule is checked in `Tests/`), a kill in the middle of a batch on the device, and the
-gesture itself from the iPhone with Keo's own token — that is the plan below.
+the rule is checked in `Tests/`), and a kill in the middle of a batch on the device. Both are
+in the plan below.
 
 ### Checking the trash by hand
 
