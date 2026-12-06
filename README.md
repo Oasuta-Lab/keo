@@ -1290,7 +1290,45 @@ device that indexed a trash made elsewhere before this version forgets it once.
 
 ### What the box does, verified on /NAS/Keo-test
 
-RESULTATS_A_REMPLIR
+On 6 December 2026, in a folder of copies the owner made for the purpose, with a separate
+app (« Keo banc d'essai ») paired on the box so that Keo's own token was never re-paired, and
+writes refused by the bench script outside `/NAS/Keo-test` and `/NAS/Corbeille Keo`. The four
+points the study left to the box:
+
+| Question | What the box did |
+|---|---|
+| Is `explorer` enough for `fs/mkdir` and `fs/mv`? | Yes. The bench app has `explorer` and not `settings`; `mkdir` answered `success` with the new folder's base64 path as `result` (the documentation shows none), `mv` started a task that ended `done`. Keo's own token asks for nothing more |
+| Is a move on one volume a rename? | Yes. 0.03 to 0.5 s from POST to `done`, `total_bytes` 0, size unchanged, and the file's modification date **kept** (`1796561311` before and after) |
+| What does `fs/mv` do when `dst` does not exist? | **It renames the file to `dst`**, Unix style: `FAC000733.pdf` moved to `/NAS/Keo-test/absent` became a file called `absent`, and the task said `done`, `error: none`. Hence the rule: create the folder, confirm it with `fs/info`, and only then move into a `TrashFolder` — a type that cannot name a folder the box has not confirmed |
+| What happens to the source folder? | Its modification date moves to the instant of the move (`1796561900` → `1796561971` → `1796561987`). This box returns **no `filecount`**, neither in `fs/ls` nor in `fs/info`, so the walk's « this folder changed » rests on the date alone, which does move. Keo clears the folder's stamp after a batch anyway |
+
+Two more things the box showed: `fs/tasks` keeps `nfiles` and `nfiles_done` at 0 even for a
+finished move, and reports `src` / `dst` as clear paths rather than base64. Neither is used to
+decide anything: the listings after the move are.
+
+**A real batch, through Keo's own code** (`TrashPlan`, `TrashBatch`, `TrashTransport`,
+`IndexStore`, compiled as is on the Mac, only the app identifier swapped for the bench's): four
+files of `/NAS/Keo-test` set aside, including `Capture d’écran 2026-11-14 à 15.07.33.png`,
+whose name carries a typographic apostrophe and accents.
+
+```
+avant   /NAS/Keo-test : 13 fichiers, dont Capture d’écran….png, FAC000845.pdf,
+                        IMG_2870.HEIC, IMG_2871.HEIC ; /NAS/Corbeille Keo : path_not_found
+[keo] trash batch=2026-12-06 13h59 moves=1 files=4
+[keo] trash source=/NAS/Keo-test listed=13 kept=4 changed=[]
+[keo] trash mkdir path=/NAS/Corbeille Keo confirmed
+[keo] trash mkdir path=/NAS/Corbeille Keo/2026-12-06 13h59 confirmed
+[keo] trash mkdir path=/NAS/Corbeille Keo/2026-12-06 13h59/Keo-test confirmed
+[keo] trash mv task=3 state=done error=none done=0 ms=441
+[keo] trash settled source=/NAS/Keo-test moved=4 stayed=0 vanished=0
+après   /NAS/Keo-test : 9 fichiers, les quatre absents
+        /NAS/Corbeille Keo/2026-12-06 13h59/Keo-test : les quatre, mêmes tailles, mêmes dates
+        index : les quatre lignes retirées, pile vide, journal vide, dossier à relire
+```
+
+Not verified on the box: a Live Photo pair (the test folder held HEICs without their `.MOV`;
+the rule is checked in `Tests/`), a kill in the middle of a batch on the device, and the
+gesture itself from the iPhone with Keo's own token — that is the plan below.
 
 ### Checking the trash by hand
 
@@ -2593,6 +2631,10 @@ which is the "undated" / "not yet read" rule itself.
   without an EXIF thumbnail ImageIO decodes the truncated scan, half transparent (see
   "Thumbnail quality").
 - `fs/thumbnail` **does not exist**; the box generates no thumbnails.
+- `fs/mv` to a `dst` that does not exist **renames the file to that name** and reports the task
+  `done`, `error: none`. Always create and confirm the folder first (see « Keo's trash »).
+- `fs/mkdir` answers the created folder's base64 path in `result`, which the documentation
+  does not show; `fs/tasks` leaves `nfiles_done` at 0 on a finished move.
 - `AVURLAssetHTTPHeaderFieldsKey` is undocumented and iOS ignores it: AVFoundation has to go
   through an `AVAssetResourceLoaderDelegate` to carry `X-Fbx-App-Auth`.
 - `mafreebox.freebox.fr` resolves to a public IP: ATS needs a domain exception,
