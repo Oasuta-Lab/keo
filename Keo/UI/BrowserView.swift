@@ -302,6 +302,7 @@ struct BrowserView: View {
             VStack(spacing: 0) {
                 DownloadBar(downloader: downloader)
                 if selecting { selectionBar }
+                if isPile, !selecting, !contents.isEmpty { TrashBar(client: client) }
                 // `SyncFootnote` describes itself as sitting "at the foot of the
                 // personalisation tabs". Collections and the home screen had it, Favoris did
                 // not — even though it is the same content, from the same iCloud, and this
@@ -703,7 +704,8 @@ struct BrowserView: View {
                         Label("Rien à supprimer", systemImage: "trash")
                     } description: {
                         Text("Ce que tu mets de côté avec « Supprimer » attend ici. "
-                           + "Rien ne quitte le NAS.")
+                           + "Rien ne bouge sur le NAS avant « Déplacer dans la "
+                           + "corbeille ».")
                     }
                 case .results:
                     ContentUnavailableView("Rien trouvé", systemImage: "magnifyingglass")

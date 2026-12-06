@@ -86,6 +86,15 @@ enum Envelope {
         return try JSONDecoder().decode(Wrapper<T>.self, from: data).result
     }
 
+    /// For the answers that carry no `result` — `fs/mkdir` only says whether it worked.
+    static func check(_ data: Data) throws {
+        let status = try JSONDecoder().decode(Status.self, from: data)
+        guard status.success == true else {
+            throw FreeboxError.api(code: status.error_code ?? "unknown",
+                                   message: status.msg ?? "Erreur Freebox.")
+        }
+    }
+
     /// File endpoints answer a refusal with the same envelope instead of the bytes.
     static func failure(_ data: Data) -> FreeboxError {
         let status = try? JSONDecoder().decode(Status.self, from: data)
@@ -106,15 +115,14 @@ enum Envelope {
 
 // MARK: - Read-only transport
 
-/// The only door to the NAS, and it only reads.
+/// The only door of the read path, and it only reads.
 ///
 /// There is deliberately no way to express a write here: no HTTP method parameter, no request
-/// body, no PUT/DELETE/MOVE, no `fs/mv`, `fs/rm` or `fs/mkdir`. A write against the user's NAS
-/// would require adding a method to this type — which is the point. Everything above this
-/// layer is structurally incapable of modifying, moving or deleting anything on the box.
+/// body, no PUT/DELETE/MOVE, no `fs/mv`, `fs/rm` or `fs/mkdir`. Everything that reads the NAS
+/// goes through this type and is structurally incapable of changing it.
 ///
-/// The login handshake is the only thing that POSTs, and it lives in `LoginTransport` below,
-/// out of reach of the data path.
+/// Two things POST, each in its own type: the login handshake, in `LoginTransport` below, and
+/// putting a file into Keo's trash, in `TrashTransport` — which cannot delete either.
 struct ReadOnlyTransport: Sendable {
     static let authHeader = "X-Fbx-App-Auth"
 

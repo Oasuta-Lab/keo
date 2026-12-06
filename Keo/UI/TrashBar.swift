@@ -1,0 +1,108 @@
+import SwiftUI
+
+/// « Déplacer dans la corbeille », at the foot of the pile: the one gesture that changes the
+/// NAS, so it only shows when the box answers, and asks exactly once.
+///
+/// One confirmation for the whole batch, never one per photo: an alert per file teaches to
+/// tap through without reading. It says how many, how heavy, where they go, and what is worth
+/// knowing — favourites, notes, Live videos travelling with their photo.
+struct TrashBar: View {
+    let client: FreeboxClient
+    @EnvironmentObject private var undoer: Undoer
+
+    @State private var reachable = false
+    @State private var proposal: Proposal?
+    @State private var running = false
+    @State private var failure: String?
+
+    struct Proposal {
+        let plan: TrashPlan
+        let message: String
+    }
+
+    var body: some View {
+        Group {
+            if reachable {
+                Button(role: .destructive) { prepare() } label: {
+                    HStack(spacing: 8) {
+                        if running {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "trash")
+                        }
+                        Text(running ? "Déplacement en cours…" : "Déplacer dans la corbeille")
+                    }
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .disabled(running)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+        }
+        .task { reachable = await client.answers() }
+        .confirmationDialog("Déplacer dans la Corbeille Keo ?",
+                            isPresented: Binding(get: { proposal != nil },
+                                                 set: { if !$0 { proposal = nil } }),
+                            titleVisibility: .visible, presenting: proposal) { proposal in
+            Button(proposal.plan.fileCount > 1
+                       ? "Déplacer les \(proposal.plan.fileCount.formatted()) fichiers"
+                       : "Déplacer le fichier",
+                   role: .destructive) { run(proposal.plan) }
+            Button("Annuler", role: .cancel) {}
+        } message: { proposal in
+            Text(proposal.message)
+        }
+        .alert("Corbeille Keo", isPresented: Binding(get: { failure != nil },
+                                                     set: { if !$0 { failure = nil } })) {
+            Button("OK") { failure = nil }
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+
+    private func prepare() {
+        Task {
+            let store = IndexStore.shared
+            guard let pile = try? await store.discards(),
+                  let namesakes = try? await store.trashNamesakes(of: pile) else { return }
+            let plan = TrashPlan.make(pile: pile, namesakes: namesakes, at: Date())
+            guard !plan.isEmpty else {
+                failure = "Rien dans la pile ne peut aller dans la corbeille."
+                return
+            }
+            let marks = (try? await store.marks(among: plan.files)) ?? (favourites: 0, notes: 0)
+            var message = TrashPlan.confirmation(fileCount: plan.fileCount, bytes: plan.bytes,
+                                                 favourites: marks.favourites, notes: marks.notes,
+                                                 liveVideos: plan.liveVideos)
+            if !plan.refused.isEmpty {
+                message += "\n\n" + Plural.count(plan.refused.count, "fichier est déjà",
+                                                  "fichiers sont déjà")
+                    + " dans la corbeille et reste dans la pile."
+            }
+            proposal = Proposal(plan: plan, message: message)
+        }
+    }
+
+    private func run(_ plan: TrashPlan) {
+        running = true
+        Task {
+            do {
+                let outcome = try await TrashBatch.shared.run(plan, client: client,
+                                                              log: { trace($0) })
+                undoer.notify(outcome.summary)
+                if let stopped = outcome.stopped {
+                    failure = "Le lot s'est arrêté en route : \(stopped)"
+                } else if outcome.unsettled > 0 {
+                    failure = "La Freebox n'a pas pu être relue après le déplacement. "
+                        + "Keo vérifiera au prochain lancement ce qui est dans la corbeille."
+                }
+            } catch {
+                trace("trash batch FAILED \(error)")
+                failure = "Rien n'a été déplacé. " + error.localizedDescription
+            }
+            running = false
+        }
+    }
+}
