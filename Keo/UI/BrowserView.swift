@@ -93,6 +93,7 @@ struct BrowserView: View {
     /// them back without asking the box again, dates and all.
     @State private var hidden: [Item] = []
     @State private var triage: TriageRequest?
+    @State private var duel: DuelRequest?
 
     private var isPile: Bool { source == .discards }
 
@@ -262,6 +263,9 @@ struct BrowserView: View {
         }
         .fullScreenCover(item: $triage) { request in
             TriageView(client: client, request: request)
+        }
+        .fullScreenCover(item: $duel) { request in
+            DuelView(client: client, request: request)
         }
         .sheet(item: $downloader.share) { payload in
             ShareSheet(urls: payload.urls)
@@ -783,6 +787,10 @@ struct BrowserView: View {
                         Button("Trier ces photos", systemImage: "rectangle.stack") {
                             triage = TriageRequest(title: title,
                                                    scope: .items(contents.media + hidden))
+                        }
+                        Button("Comparer les photos similaires",
+                               systemImage: "rectangle.on.rectangle") {
+                            duel = DuelRequest(title: title, scope: .items(contents.media + hidden))
                         }
                     }
                 } label: {

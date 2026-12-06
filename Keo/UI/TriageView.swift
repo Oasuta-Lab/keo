@@ -189,96 +189,12 @@ struct TriageView: View {
     // MARK: Recap
 
     private func recap(_ series: TriageSeries) -> some View {
-        let rescuable = series.discarded.filter { pileKeys.contains(DiscardKey($0)) }
-        return VStack(spacing: 0) {
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Fermer")
-                Spacer()
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 8)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(series.isFinished ? "Série terminée" : "Tri en pause")
-                        .font(.title2.bold())
-                    Text(series.recap()).font(.headline)
-                    if let preamble = series.preamble() {
-                        Text(preamble).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if !rescuable.isEmpty {
-                        Text("Touche une photo pour la repêcher : elle sort de la pile et "
-                           + "ne sera plus proposée.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 2)],
-                                  spacing: 2) {
-                            ForEach(rescuable) { item in
-                                Button { rescue(item) } label: {
-                                    Thumb(item: item, client: client, selected: nil,
-                                          lookahead: [])
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Repêcher \(item.name)")
-                            }
-                        }
-                    } else if !series.discarded.isEmpty {
-                        Text("Les photos écartées ne sont plus dans la pile.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 12) {
-                        if !series.decisions.isEmpty {
-                            Button { undo() } label: {
-                                Label("Annuler la dernière", systemImage: "arrow.uturn.backward")
-                            }
-                            .disabled(busy)
-                        }
-                        if !series.isFinished {
-                            Button("Reprendre le tri") { showingRecap = false }
-                                .buttonStyle(.borderedProminent)
-                        }
-                    }
-                    .padding(.top, 4)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
-            }
-            .foregroundStyle(.white)
-
-            VStack(spacing: 6) {
-                if pileTotals.count > 0 {
-                    if pileTotals.count > rescuable.count {
-                        Text("La pile « À supprimer » compte "
-                           + DiscardPile.summary(count: pileTotals.count, bytes: pileTotals.bytes)
-                           + " en tout, et part en un seul lot.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 16)
-                    }
-                    if reachable {
-                        TrashBar(client: client)
-                    } else {
-                        Text("Rien ne bouge sur le NAS : les photos restent dans la pile "
-                           + "« À supprimer » jusqu'au retour à la maison.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 16)
-                    }
-                }
-                Button("Fermer") { dismiss() }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .padding(.bottom, 8)
-        }
+        TriageRecap(client: client, finished: series.isFinished, line: series.recap(),
+                    preamble: series.preamble(), discarded: series.discarded,
+                    canUndo: !series.decisions.isEmpty, busy: busy, reachable: reachable,
+                    pileKeys: pileKeys, pileTotals: pileTotals,
+                    undo: undo, resume: { showingRecap = false }, rescue: rescue,
+                    close: { dismiss() })
     }
 
     private func nothingToSort(_ series: TriageSeries) -> some View {
@@ -406,6 +322,120 @@ struct TriageView: View {
     }
 }
 
+/// The end of a sort, shared by the photo-by-photo sort and the duel: what was kept and set
+/// aside, the photos to rescue, then the pile's own way to the trash when the box answers.
+struct TriageRecap: View {
+    let client: FreeboxClient
+    let finished: Bool
+    /// « 38 gardées, 14 à supprimer, 410 Mo ».
+    let line: String
+    let preamble: String?
+    /// Set aside in this session, in order.
+    let discarded: [Item]
+    let canUndo: Bool
+    let busy: Bool
+    let reachable: Bool
+    let pileKeys: Set<DiscardKey>
+    let pileTotals: (count: Int, bytes: Int64)
+    let undo: () -> Void
+    let resume: () -> Void
+    let rescue: (Item) -> Void
+    let close: () -> Void
+
+    var body: some View {
+        let rescuable = discarded.filter { pileKeys.contains(DiscardKey($0)) }
+        return VStack(spacing: 0) {
+            HStack {
+                Button { close() } label: {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Fermer")
+                Spacer()
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(finished ? "Série terminée" : "Tri en pause")
+                        .font(.title2.bold())
+                    Text(line).font(.headline)
+                    if let preamble {
+                        Text(preamble).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if !rescuable.isEmpty {
+                        Text("Touche une photo pour la repêcher : elle sort de la pile et "
+                           + "ne sera plus proposée.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 2)],
+                                  spacing: 2) {
+                            ForEach(rescuable) { item in
+                                Button { rescue(item) } label: {
+                                    Thumb(item: item, client: client, selected: nil,
+                                          lookahead: [])
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Repêcher \(item.name)")
+                            }
+                        }
+                    } else if !discarded.isEmpty {
+                        Text("Les photos écartées ne sont plus dans la pile.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 12) {
+                        if canUndo {
+                            Button { undo() } label: {
+                                Label("Annuler la dernière", systemImage: "arrow.uturn.backward")
+                            }
+                            .disabled(busy)
+                        }
+                        if !finished {
+                            Button("Reprendre le tri") { resume() }
+                                .buttonStyle(.borderedProminent)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+            }
+            .foregroundStyle(.white)
+
+            VStack(spacing: 6) {
+                if pileTotals.count > 0 {
+                    if pileTotals.count > rescuable.count {
+                        Text("La pile « À supprimer » compte "
+                           + DiscardPile.summary(count: pileTotals.count, bytes: pileTotals.bytes)
+                           + " en tout, et part en un seul lot.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+                    }
+                    if reachable {
+                        TrashBar(client: client)
+                    } else {
+                        Text("Rien ne bouge sur le NAS : les photos restent dans la pile "
+                           + "« À supprimer » jusqu'au retour à la maison.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+                    }
+                }
+                Button("Fermer") { close() }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .padding(.bottom, 8)
+        }
+    }
+}
+
 /// The photo on screen: the grid thumbnail at once, the original once the box sends it — at
 /// home only, since away from home only the thumbnail exists. Touched, it fills the screen
 /// and zooms like the viewer.
@@ -496,7 +526,7 @@ private struct TriagePhoto: View {
     }
 }
 
-private struct VerticalGlyphLabelStyle: LabelStyle {
+struct VerticalGlyphLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(spacing: 4) {
             configuration.icon.font(.title2)
@@ -507,6 +537,6 @@ private struct VerticalGlyphLabelStyle: LabelStyle {
     }
 }
 
-private extension LabelStyle where Self == VerticalGlyphLabelStyle {
+extension LabelStyle where Self == VerticalGlyphLabelStyle {
     static var verticalGlyph: VerticalGlyphLabelStyle { VerticalGlyphLabelStyle() }
 }

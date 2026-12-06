@@ -41,6 +41,9 @@ struct HomeView: View {
     /// The "À supprimer" pile, counted. Its row only exists while something is in it.
     @State private var pile: (count: Int, bytes: Int64) = (0, 0)
     @State private var triage: TriageRequest?
+    @State private var duel: DuelRequest?
+    /// « 61 groupes · jusqu'à 1,2 Go », or nil until computed.
+    @State private var similar: String?
     /// The *year* on screen, not a page index. Identity and selection used to disagree: the
     /// pages were identified by year but selected by position, so a year set rebuilt under
     /// the carousel — which happens on every indexing batch — left the two naming different
@@ -159,6 +162,9 @@ struct HomeView: View {
         .sheet(isPresented: $showingIndexing) { IndexingView(client: client) }
         .fullScreenCover(item: $triage) { request in
             TriageView(client: client, request: request)
+        }
+        .fullScreenCover(item: $duel) { request in
+            DuelView(client: client, request: request)
         }
         // Centred, like the rest of the app's questions — see `CollectionsView`.
         .alert("Se déconnecter de la Freebox ?", isPresented: $signingOut) {
@@ -783,6 +789,14 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
                 Divider().padding(.leading, 52)
+                Button {
+                    duel = DuelRequest(title: "Photos similaires", scope: .library)
+                } label: {
+                    LibraryRow(icon: "rectangle.on.rectangle", title: "Comparer les photos similaires",
+                               detail: similar ?? "…")
+                }
+                .buttonStyle(.plain)
+                Divider().padding(.leading, 52)
                 if pile.count > 0 {
                     // Pushed through the stack's path, like every grid: the destination is
                     // declared once, at the root (`PushTargets`).
@@ -890,6 +904,11 @@ struct HomeView: View {
         unseenArrivals = (try? await IndexStore.shared.unseenArrivals()) ?? 0
         if let totals = try? await IndexStore.shared.discardTotals() { pile = totals }
         disk = try? await IndexStore.shared.capacity()
+        // Off the main actor: grouping the whole library is a pure pass over every photo.
+        let threshold = SimilarTuning.threshold
+        similar = await Task.detached(priority: .utility) {
+            try? await SimilarLibrary.load().summary(threshold: threshold)
+        }.value
 
         // Refreshed in the background, and only when the box answers. A failure here is not
         // worth a word on screen: the remembered figure stays, and it is still true.
