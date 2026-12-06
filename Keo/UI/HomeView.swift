@@ -38,6 +38,8 @@ struct HomeView: View {
     /// How many of them had not been shown yet. Read before the shelf appears, so the figure
     /// survives the very visit that clears it.
     @State private var unseenArrivals = 0
+    /// The "À supprimer" pile, counted. Its row only exists while something is in it.
+    @State private var pile: (count: Int, bytes: Int64) = (0, 0)
     /// The *year* on screen, not a page index. Identity and selection used to disagree: the
     /// pages were identified by year but selected by position, so a year set rebuilt under
     /// the carousel — which happens on every indexing batch — left the two naming different
@@ -768,6 +770,16 @@ struct HomeView: View {
                     LibraryRow(icon: "chart.bar", title: "Statistiques", detail: nil)
                 }
                 Divider().padding(.leading, 52)
+                if pile.count > 0 {
+                    // Pushed through the stack's path, like every grid: the destination is
+                    // declared once, at the root (`PushTargets`).
+                    Button { push(.discards) } label: {
+                        LibraryRow(icon: "trash", title: "À supprimer",
+                                   detail: DiscardPile.summary(count: pile.count, bytes: pile.bytes))
+                    }
+                    .buttonStyle(.plain)
+                    Divider().padding(.leading, 52)
+                }
                 Menu {
                     Button("Déconnexion", systemImage: "rectangle.portrait.and.arrow.right",
                            role: .destructive) { signingOut = true }
@@ -863,6 +875,7 @@ struct HomeView: View {
         arrivals = (try? await IndexStore.shared.recentlyAdded(under: FreeboxClient.rootPath,
                                                                limit: Self.shownArrivals + 1)) ?? []
         unseenArrivals = (try? await IndexStore.shared.unseenArrivals()) ?? 0
+        if let totals = try? await IndexStore.shared.discardTotals() { pile = totals }
         disk = try? await IndexStore.shared.capacity()
 
         // Refreshed in the background, and only when the box answers. A failure here is not

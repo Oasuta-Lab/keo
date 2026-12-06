@@ -38,7 +38,10 @@ enum WidgetRenderer {
         guard !indexing else { return }
 
         let pinned = (try? await IndexStore.shared.shortcuts()) ?? []
-        let signature = pinned.map(\.path).joined(separator: "\n")
+        // The pile's revision rides along: a photo just set aside must leave the Home Screen
+        // now, not up to an hour later.
+        let pile = (try? await IndexStore.shared.discardRevision()) ?? 0
+        let signature = pinned.map(\.path).joined(separator: "\n") + "\npile:\(pile)"
         guard (try? await IndexStore.shared.claimWidgetRender(signature: signature,
                                                               interval: interval)) == true else {
             return

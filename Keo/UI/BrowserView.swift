@@ -87,6 +87,13 @@ struct BrowserView: View {
     @State private var annotating: Item?
     /// True when every selected item is already a favourite — the action then unfavourites.
     @State private var selectionIsFavourite = false
+    /// What sits in the "À supprimer" pile, read once per load like the other marks.
+    @State private var pile: Set<DiscardKey> = []
+    /// Items of this listing the pile hides. Kept rather than dropped, so an undo brings
+    /// them back without asking the box again, dates and all.
+    @State private var hidden: [Item] = []
+
+    private var isPile: Bool { source == .discards }
 
     private var sectioned: Bool { order != .name && !sections.isEmpty }
 
@@ -246,7 +253,7 @@ struct BrowserView: View {
                        // viewer could not find it and opened the first photo instead.
                        items: item.kind == .other ? [item] : contents.media,
                        companions: contents.companions,
-                       start: item, anchor: $anchor)
+                       start: item, anchor: $anchor, pile: isPile)
                 .navigationTransition(.zoom(sourceID: anchor ?? item.id, in: zoom))
                 // Fires once the dismiss transition has landed: re-sorting mid-flight
                 // would move the very cell the photo is flying back to.
@@ -323,6 +330,7 @@ struct BrowserView: View {
         .onChange(of: undoer.revision) { _, _ in
             Task {
                 await refreshLibrary()
+                await refilter()
                 await refreshSelectionState()
                 if !source.isOnNAS { await loadLocal() }
             }
@@ -373,6 +381,59 @@ struct BrowserView: View {
     private func itemActions(_ item: Item) -> some View {
         noteAction(item)
         locate(item)
+        // Last, as the heaviest line of the menu. Only ever a file: folder tiles have a
+        // menu of their own, which never offers it.
+        if isPile {
+            Button("Remettre", systemImage: "arrow.uturn.backward") { putBack([item]) }
+        } else {
+            Button("Supprimer", systemImage: "trash", role: .destructive) { setAside([item]) }
+        }
+    }
+
+    private func setAside(_ items: [Item]) {
+        Task {
+            guard await PileActions.setAside(items, undoer: undoer) else { return }
+            selecting = false
+            selection = []
+        }
+    }
+
+    /// A still comes back with the video that left with it.
+    private func putBack(_ items: [Item]) {
+        let halves = items + items.compactMap { contents.companions[$0.id] }
+        Task {
+            await PileActions.putBack(halves, counted: items.count, undoer: undoer)
+            selecting = false
+            selection = []
+        }
+    }
+
+    private func putEverythingBack() {
+        Task {
+            let everything = (try? await IndexStore.shared.discards()) ?? []
+            let shown = FolderContents(everything).selectableCount
+            await PileActions.putBack(everything, counted: shown, undoer: undoer)
+        }
+    }
+
+    /// Shows a listing minus the pile — everywhere but the pile's own grid.
+    private func show(_ items: [Item]) {
+        let parts = isPile ? (shown: items, hidden: [Item]()) : DiscardPile.split(items, pile: pile)
+        hidden = parts.hidden
+        contents = FolderContents(parts.shown, order: order)
+    }
+
+    /// The pile changed under this grid — from here, from the viewer, from an undo.
+    /// Re-paired, not merely filtered: a still leaving without its video makes the video a
+    /// tile of its own again.
+    private func refilter() async {
+        let now = (try? await IndexStore.shared.discardKeys()) ?? []
+        guard now != pile else { return }
+        pile = now
+        guard !isPile else { return }
+        show(contents.folders + contents.filed + hidden)
+        selection = selection.filter { !pile.contains(DiscardKey($0)) }
+        rebuildSections()
     }
 
     @ViewBuilder
@@ -585,6 +646,8 @@ struct BrowserView: View {
                 try? await IndexStore.shared.setFavourite(doomed, false)
             case .collection(let id, _):
                 try? await IndexStore.shared.setMembership(doomed, in: id, false)
+            case .discards:
+                try? await IndexStore.shared.restore(doomed)
             case .folder, .results:
                 break
             }
@@ -635,6 +698,13 @@ struct BrowserView: View {
                         Text("Ajoute des photos depuis la grille ou le plein écran : "
                            + "sélection, puis Collection.")
                     }
+                case .discards:
+                    ContentUnavailableView {
+                        Label("Rien à supprimer", systemImage: "trash")
+                    } description: {
+                        Text("Ce que tu mets de côté avec « Supprimer » attend ici. "
+                           + "Rien ne quitte le NAS.")
+                    }
                 case .results:
                     ContentUnavailableView("Rien trouvé", systemImage: "magnifyingglass")
                 case .folder:
@@ -646,6 +716,11 @@ struct BrowserView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            if isPile, !selecting, !contents.isEmpty {
+                Button("Tout remettre") { putEverythingBack() }
+            }
+        }
         ToolbarItem(placement: .topBarTrailing) {
             if !selecting, contents.selectableCount > 0 {
                 Button("Sélectionner", systemImage: "checkmark.circle") { selecting = true }
@@ -697,6 +772,25 @@ struct BrowserView: View {
             .contentShape(Rectangle())
 
             Spacer()
+
+            // First of the actions, furthest from the resting thumb: the heaviest gesture.
+            if isPile {
+                Button { putBack(contents.selectable.filter { selection.contains($0) }) } label: {
+                    Label("Remettre", systemImage: "arrow.uturn.backward")
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .disabled(selection.isEmpty)
+            } else {
+                Button(role: .destructive) {
+                    setAside(contents.selectable.filter { selection.contains($0) })
+                } label: {
+                    Label("Supprimer", systemImage: "trash")
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .disabled(selection.isEmpty)
+            }
 
             Button { toggleFavourite() } label: {
                 Label("Favori", systemImage: selectionIsFavourite ? "heart.fill" : "heart")
@@ -826,12 +920,14 @@ struct BrowserView: View {
             let saved: [Item]
             switch source {
             case .favourites: saved = try await IndexStore.shared.favourites()
+            case .discards: saved = try await IndexStore.shared.discards()
             case .collection(let id, _): saved = try await IndexStore.shared.items(in: id)
             case .folder: saved = []
             // Straight out of the index a moment ago: re-resolving would be pure waste.
             case .results(_, let items):
                 trace("contents: results n=\(items.count)")
-            contents = FolderContents(items, order: order)
+                pile = (try? await IndexStore.shared.discardKeys()) ?? []
+                show(items)
                 rebuildSections()
                 error = nil
                 loaded = true
@@ -841,7 +937,8 @@ struct BrowserView: View {
             let resolved = try await IndexStore.shared.resolve(saved)
             missing = resolved.missing
             trace("contents: local n=\(resolved.present.count)")
-            contents = FolderContents(resolved.present, order: order)
+            pile = (try? await IndexStore.shared.discardKeys()) ?? []
+            show(resolved.present)
             rebuildSections()
             error = nil
         } catch {
@@ -895,12 +992,13 @@ struct BrowserView: View {
             return
         }
 
+        pile = (try? await IndexStore.shared.discardKeys()) ?? []
         // Paint what the last pass saw, straight away: the box needs seconds on a folder of
         // 14 600 files, the index answers in milliseconds.
         if contents.isEmpty, let remembered = try? await IndexStore.shared.listing(path),
            !remembered.isEmpty {
             trace("contents: cache n=\(remembered.count)")
-            contents = FolderContents(remembered, order: order)
+            show(remembered)
             rebuildSections()
             fromCache = true
             loaded = true
@@ -913,7 +1011,7 @@ struct BrowserView: View {
             let live = try await client.list(path, order: order) { firstPage in
                 Task { @MainActor in
                     guard !painted, contents.isEmpty else { return }
-                    contents = firstPage
+                    show(firstPage.folders + firstPage.filed)
                     rebuildSections()
                     loaded = true
                 }
@@ -924,9 +1022,9 @@ struct BrowserView: View {
             // full rebuild, not `applying`, which only folds dates into existing tiles.
             trace("contents: live n=\(live.media.count) was=\(contents.media.count)")
             if let informed = try? await IndexStore.shared.enrich(live.filed, in: path) {
-                contents = FolderContents(live.folders + informed, order: order)
+                show(live.folders + informed)
             } else {
-                contents = live
+                show(live.folders + live.filed)
             }
             fromCache = false
             rebuildSections()
