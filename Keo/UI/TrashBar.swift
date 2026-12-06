@@ -92,13 +92,31 @@ struct TrashBar: View {
         }
     }
 
+    /// « Annuler » on the banner: the whole batch, back where it was. What cannot go back
+    /// stays in the trash, and the next banner says which and why.
+    static func putBack(_ placed: [TrashPlan.Move], client: FreeboxClient,
+                        undoer: Undoer) async {
+        do {
+            let outcome = try await TrashBatch.shared.restore(placed, client: client,
+                                                              log: { trace($0) })
+            await undoer.notify(outcome.stopped.map { outcome.summary + " · arrêté : " + $0 }
+                                ?? outcome.summary)
+        } catch {
+            trace("restore batch FAILED \(error)")
+            await undoer.notify("Rien n'est revenu : " + error.localizedDescription)
+        }
+    }
+
     private func run(_ plan: TrashPlan) {
         running = true
         Task {
             do {
                 let outcome = try await TrashBatch.shared.run(plan, client: client,
                                                               log: { trace($0) })
-                undoer.notify(outcome.summary)
+                undoer.notify(outcome.summary,
+                              revert: outcome.placed.isEmpty ? nil : { [client, undoer] in
+                    await TrashBar.putBack(outcome.placed, client: client, undoer: undoer)
+                })
                 if let stopped = outcome.stopped, outcome.unsettled > 0 {
                     failure = "Le lot n'a pas pu être vérifié (\(stopped)). Keo regardera au "
                         + "prochain lancement ce qui est arrivé dans la corbeille."

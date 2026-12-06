@@ -6,7 +6,8 @@ When in doubt about a design intent, read the matching section of the README.
 ## 1. Non-negotiable rule
 
 **Keo never destroys anything on the NAS.** The one thing it does there besides reading is
-put a file into `Corbeille Keo`. No deleting, no renaming, no overwriting, no writing of
+put a file into `Corbeille Keo`, and take it back out to the very folder it came from. No
+deleting, no renaming, no overwriting, no writing of
 content, no folder moved. Never, under any pretext, even when asked in passing. Emptying the
 trash is done by hand, outside Keo; there is no `fs/rm` in the app, and adding one is a
 decision for the owner, in its own PR that changes this section and the check.
@@ -18,15 +19,20 @@ This is structural, not declarative:
 - `TrashTransport` (`Keo/Freebox/TrashTransport.swift`) is the only door that writes, and it
   knows two routes, written in the type: `fs/mkdir` and `fs/mv` in `skip` mode. Its arguments
   cannot be made by hand: a `ListedFile` only comes out of a fresh `fs/ls` (never a folder,
-  never a link), a `TrashFolder` only out of an `fs/info` under `/<volume>/Corbeille Keo/`.
-  Every move therefore has one end in the trash.
+  never a link), a `TrashFolder` only out of an `fs/info` under `/<volume>/Corbeille Keo/`,
+  a `TrashedFile` only out of an `fs/ls` of a batch of the trash (its origin is read in its
+  own path), an `OriginalFolder` only out of an `fs/info` of that origin, outside the trash.
+  The two moves are `ListedFile` → `TrashFolder` and `TrashedFile` → its `OriginalFolder`:
+  every move therefore has one end in the trash. A folder of origin that is gone is never
+  recreated: the file stays in the trash.
 - The only two `httpMethod = "POST"` in the app are the login handshake, in `LoginTransport`,
   and `TrashTransport`.
 - `checkKeoOnlyMovesToItsTrash()` in `Tests/main.swift` re-reads the sources and fails if
   `PUT`/`DELETE`/`PATCH`/`MOVE`, `fs/rm`, `fs/rename`, `fs/cp`, `fs/archive`… appear anywhere,
   if `fs/mv` or `fs/mkdir` appear outside `TrashTransport.swift`, if a POST or a request body
-  appears outside the two files above, if `overwrite`, `both` or `recent` appear at all, and
-  if `KeoWidget/` reaches the network in any way. It also proves it bites, on a copy of the
+  appears outside the two files above, if `overwrite`, `both` or `recent` appear at all, if
+  the door has a third move or pairs its types any other way, a fifth constructor, or a type
+  that skips its check on the path, and if `KeoWidget/` reaches the network in any way. It also proves it bites, on a copy of the
   tree with each violation slipped in.
 
 Never weaken, bypass or "temporarily" disable any of them.
