@@ -107,16 +107,20 @@ struct TrashBar: View {
         }
     }
 
+    private func undoing(_ placed: [TrashPlan.Move]) -> (@Sendable () async -> Void)? {
+        guard !placed.isEmpty else { return nil }
+        let client = client
+        let undoer = undoer
+        return { await TrashBar.putBack(placed, client: client, undoer: undoer) }
+    }
+
     private func run(_ plan: TrashPlan) {
         running = true
         Task {
             do {
                 let outcome = try await TrashBatch.shared.run(plan, client: client,
                                                               log: { trace($0) })
-                undoer.notify(outcome.summary,
-                              revert: outcome.placed.isEmpty ? nil : { [client, undoer] in
-                    await TrashBar.putBack(outcome.placed, client: client, undoer: undoer)
-                })
+                undoer.notify(outcome.summary, revert: undoing(outcome.placed))
                 if let stopped = outcome.stopped, outcome.unsettled > 0 {
                     failure = "Le lot n'a pas pu être vérifié (\(stopped)). Keo regardera au "
                         + "prochain lancement ce qui est arrivé dans la corbeille."

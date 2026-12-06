@@ -7,8 +7,7 @@ When in doubt about a design intent, read the matching section of the README.
 
 **Keo never destroys anything on the NAS.** The one thing it does there besides reading is
 put a file into `Corbeille Keo`, and take it back out to the very folder it came from. No
-deleting, no renaming, no overwriting, no writing of
-content, no folder moved. Never, under any pretext, even when asked in passing. Emptying the
+deleting, no renaming, no overwriting, no writing of content, no folder moved. Never, under any pretext, even when asked in passing. Emptying the
 trash is done by hand, outside Keo; there is no `fs/rm` in the app, and adding one is a
 decision for the owner, in its own PR that changes this section and the check.
 
@@ -32,8 +31,8 @@ This is structural, not declarative:
   if `fs/mv` or `fs/mkdir` appear outside `TrashTransport.swift`, if a POST or a request body
   appears outside the two files above, if `overwrite`, `both` or `recent` appear at all, if
   the door has a third move or pairs its types any other way, a fifth constructor, or a type
-  that skips its check on the path, and if `KeoWidget/` reaches the network in any way. It also proves it bites, on a copy of the
-  tree with each violation slipped in.
+  that skips its check on the path, and if `KeoWidget/` reaches the network in any way. It
+  also proves it bites, on a copy of the tree with each violation slipped in.
 
 Never weaken, bypass or "temporarily" disable any of them.
 
