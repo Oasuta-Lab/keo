@@ -41,6 +41,12 @@ struct HomeView: View {
     /// pages. Zero matches no year and falls back to the first page; `load()` snaps it to a
     /// real year as soon as there is one.
     @State private var memoryYear = 0
+    /// Another day than today, for the day that was missed. Held here and nowhere else: the
+    /// next launch, or the next day, opens on today again.
+    @State private var dayChoice: DayChoice?
+    /// The chosen day's memories. Today's come with the summary.
+    @State private var chosenMemories: [Item] = []
+    @State private var pickingDay = false
     /// Advances once per auto-turn, and indexes into each year's photos — so a year that
     /// comes back round does not come back with the same picture.
     @State private var rotation = 0
@@ -93,10 +99,14 @@ struct HomeView: View {
         return "\(HumanDate.story(day)) · \(count)"
     }
 
+    /// The day the card is about, `nil` for today.
+    private var shownDay: MonthDay? { dayChoice?.shown() }
+
     private var memoriesByYear: [(year: Int, items: [Item])] {
         guard let summary else { return [] }
         let calendar = Calendar.current
-        let grouped = Dictionary(grouping: summary.memories) { item in
+        let source = shownDay == nil ? summary.memories : chosenMemories
+        let grouped = Dictionary(grouping: source) { item in
             item.captureDate.map { calendar.component(.year, from: $0) } ?? 0
         }
         return grouped.filter { $0.key > 0 }
@@ -145,6 +155,10 @@ struct HomeView: View {
                + "aussi, et il faudra réappuyer sur ✓ sur la face avant de la Freebox.")
         }
         .task { await load() }
+        .onChange(of: dayChoice) { _, _ in
+            chosenMemories = []
+            Task { await loadShownDay() }
+        }
         .onChange(of: undoer.revision) { _, _ in Task { await load() } }
         .onChange(of: indexer.state.isRunning) { _, _ in Task { await load() } }
         // Pulling down means "go and look". It used to only re-read the local index: the
@@ -291,7 +305,12 @@ struct HomeView: View {
 
     private func openShownYear() {
         guard let shown else { return }
-        push(.results(title: "Ce jour-là en \(shown.year)", items: shown.items))
+        push(.results(title: title(of: shown.year), items: shown.items))
+    }
+
+    /// « Ce jour-là en 2019 » for today, « 25 décembre 2019 » for a chosen day.
+    private func title(of year: Int) -> String {
+        shownDay.map { "\($0.label) \(year)" } ?? "Ce jour-là en \(year)"
     }
 
     private static var today: String {
@@ -306,123 +325,163 @@ struct HomeView: View {
 
     @ViewBuilder
     private var memories: some View {
-        if !memoriesByYear.isEmpty {
-            // No header: the card says « CE JOUR-LÀ » itself, over the photo, and a title
-            // above a title is the kind of stacking that makes a screen feel like a form.
-            // Only the photograph slides. The caption and the dots are chrome over the
-            // carousel, not passengers in it — riding along, they read as part of the image
-            // and the eye has to re-find them on every swipe.
-            ZStack(alignment: .bottomLeading) {
-                TabView(selection: $memoryYear) {
-                    // Identified *and* tagged by year, so identity and selection can never
-                    // disagree when the set of years changes under the carousel.
-                    ForEach(memoriesByYear, id: \.year) { group in
-                        Color.clear
-                            .overlay {
-                                if let cover = Self.cover(of: group.items, at: rotation) {
-                                    // The card is 4:3; a square thumbnail left bars down
-                                    // both sides of every memory.
-                                    Thumb(item: cover, client: client, selected: nil,
-                                          lookahead: [], aspect: 4 / 3)
-                                }
-                            }
-                            .clipped()
-                            .tag(group.year)
-                    }
+        if summary != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                if !memoriesByYear.isEmpty { memoryCard }
+                dayBar
+            }
+        }
+    }
+
+    /// Under the card rather than on it: the card is one big button that opens the year, and
+    /// a control inside it would either steal that tap or be merged away by VoiceOver.
+    /// It also stands on its own when the day is empty — which is precisely the day someone
+    /// needs a way to the day before.
+    private var dayBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if memoriesByYear.isEmpty {
+                Text(shownDay.map { "Rien le \($0.label) dans les années passées" }
+                     ?? "Rien ce jour-là dans les années passées")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 12) {
+                Button { pickingDay = true } label: {
+                    Label(shownDay?.label ?? "Choisir un autre jour", systemImage: "calendar")
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-
-                LinearGradient(colors: [.black.opacity(Theme.Scrim.caption), .clear],
-                               startPoint: .bottom, endPoint: .center)
-                    .allowsHitTesting(false)
-
-                if let shown {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("CE JOUR-LÀ")
-                            .font(.caption2.weight(.semibold))
-                            .tracking(1)
-                            .foregroundStyle(.white.opacity(0.7))
-                        Text(HumanDate.yearsAgo(from: shown.items.first?.captureDate ?? Date()))
-                            .font(.title2.bold())
-                            .foregroundStyle(.white)
-                        Text(subtitle(for: shown))
-                            .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                    .padding(16)
-                    .contentTransition(.opacity)
-                    .allowsHitTesting(false)
-                }
-
-                if memoriesByYear.count > 1 {
-                    VStack(spacing: 5) {
-                        HStack(spacing: 5) {
-                            ForEach(memoriesByYear.indices, id: \.self) { index in
-                                Circle()
-                                    .fill(.white.opacity(index == shownIndex ? 0.95 : 0.4))
-                                    .frame(width: 6, height: 6)
-                            }
-                        }
-                        // Inside the same capsule as the dots, not beside it: it is the same
-                        // piece of information — which year, and how long it stays.
-                        if !reduceMotion {
-                            // Twelve frames a second is plenty for a bar sixty points wide,
-                            // and it keeps a permanent timeline on the home screen cheap.
-                            TimelineView(.animation(minimumInterval: 1.0 / 12)) { context in
-                                let width = Self.dotsWidth(memoriesByYear.count)
-                                Capsule()
-                                    .fill(.white.opacity(0.25))
-                                    // Exactly as wide as the row of dots. A capsule given
-                                    // only a height takes every point it is offered, and
-                                    // dragged the whole badge across the card.
-                                    .frame(width: width, height: 2)
-                                    .overlay(alignment: .leading) {
-                                        Capsule()
-                                            .fill(.white.opacity(0.9))
-                                            .frame(width: width * Self.turnFraction(
-                                                since: turnStarted, now: context.date))
-                                    }
-                                    .clipShape(Capsule())
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(.black.opacity(Theme.Scrim.chip), in: Capsule())
-                    .padding(12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .allowsHitTesting(false)
-                    .accessibilityLabel("Année \(shownIndex + 1) sur \(memoriesByYear.count)")
+                .accessibilityLabel(shownDay.map { "Jour affiché : \($0.label)" }
+                                    ?? "Choisir un autre jour")
+                .accessibilityHint("Revoir les souvenirs d'un autre jour de l'année")
+                Spacer(minLength: 8)
+                if shownDay != nil {
+                    Button("Revenir à aujourd'hui") { dayChoice = nil }
                 }
             }
-            .aspectRatio(4 / 3, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
-            // The overlays let taps through, so this opens the year on screen while the
-            // carousel keeps its own swipe.
-            .contentShape(Rectangle())
-            .onTapGesture { openShownYear() }
-            // An `onTapGesture` is not a button: VoiceOver announced an image and offered
-            // no action, while « Derniers éléments » just below are real buttons. The
-            // neighbouring photo rows already behave this way.
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityLabel(shown.map { "Ce jour-là en \($0.year)" } ?? "Ce jour-là")
-            .accessibilityAction { openShownYear() }
-            // Restarted by its own id on every change, so a manual swipe gets the full dwell
-            // instead of being cut short by a timer that had kept running underneath.
-            .task(id: memoryYear) {
-                guard memoriesByYear.count > 1, !reduceMotion else { return }
-                turnStarted = Date()
-                try? await Task.sleep(for: .seconds(Self.turnEvery))
-                guard !Task.isCancelled else { return }
-                // Read at wake time, not captured before the sleep: the set of years may
-                // have been rebuilt while the card was holding its turn.
-                let years = memoriesByYear
-                guard !years.isEmpty else { return }
-                withAnimation(.easeInOut(duration: 0.5)) {
-                    rotation += 1
-                    memoryYear = years[(shownIndex + 1) % years.count].year
+            .font(.subheadline.weight(.medium))
+        }
+        .sheet(isPresented: $pickingDay) {
+            DayPicker(initial: shownDay ?? MonthDay(Date())) { picked in
+                dayChoice = picked.map { DayChoice(day: $0, madeOn: Date()) }
+            }
+        }
+    }
+
+    private var memoryCard: some View {
+        // No header: the card says « CE JOUR-LÀ » itself, over the photo, and a title
+        // above a title is the kind of stacking that makes a screen feel like a form.
+        // Only the photograph slides. The caption and the dots are chrome over the
+        // carousel, not passengers in it — riding along, they read as part of the image
+        // and the eye has to re-find them on every swipe.
+        ZStack(alignment: .bottomLeading) {
+            TabView(selection: $memoryYear) {
+                // Identified *and* tagged by year, so identity and selection can never
+                // disagree when the set of years changes under the carousel.
+                ForEach(memoriesByYear, id: \.year) { group in
+                    Color.clear
+                        .overlay {
+                            if let cover = Self.cover(of: group.items, at: rotation) {
+                                // The card is 4:3; a square thumbnail left bars down
+                                // both sides of every memory.
+                                Thumb(item: cover, client: client, selected: nil,
+                                      lookahead: [], aspect: 4 / 3)
+                            }
+                        }
+                        .clipped()
+                        .tag(group.year)
                 }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+
+            LinearGradient(colors: [.black.opacity(Theme.Scrim.caption), .clear],
+                           startPoint: .bottom, endPoint: .center)
+                .allowsHitTesting(false)
+
+            if let shown {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(shownDay.map { "LE \($0.label.uppercased())" } ?? "CE JOUR-LÀ")
+                        .font(.caption2.weight(.semibold))
+                        .tracking(1)
+                        .foregroundStyle(.white.opacity(0.7))
+                    Text(HumanDate.yearsAgo(from: shown.items.first?.captureDate ?? Date()))
+                        .font(.title2.bold())
+                        .foregroundStyle(.white)
+                    Text(subtitle(for: shown))
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                .padding(16)
+                .contentTransition(.opacity)
+                .allowsHitTesting(false)
+            }
+
+            if memoriesByYear.count > 1 {
+                VStack(spacing: 5) {
+                    HStack(spacing: 5) {
+                        ForEach(memoriesByYear.indices, id: \.self) { index in
+                            Circle()
+                                .fill(.white.opacity(index == shownIndex ? 0.95 : 0.4))
+                                .frame(width: 6, height: 6)
+                        }
+                    }
+                    // Inside the same capsule as the dots, not beside it: it is the same
+                    // piece of information — which year, and how long it stays.
+                    if !reduceMotion {
+                        // Twelve frames a second is plenty for a bar sixty points wide,
+                        // and it keeps a permanent timeline on the home screen cheap.
+                        TimelineView(.animation(minimumInterval: 1.0 / 12)) { context in
+                            let width = Self.dotsWidth(memoriesByYear.count)
+                            Capsule()
+                                .fill(.white.opacity(0.25))
+                                // Exactly as wide as the row of dots. A capsule given
+                                // only a height takes every point it is offered, and
+                                // dragged the whole badge across the card.
+                                .frame(width: width, height: 2)
+                                .overlay(alignment: .leading) {
+                                    Capsule()
+                                        .fill(.white.opacity(0.9))
+                                        .frame(width: width * Self.turnFraction(
+                                            since: turnStarted, now: context.date))
+                                }
+                                .clipShape(Capsule())
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(.black.opacity(Theme.Scrim.chip), in: Capsule())
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .allowsHitTesting(false)
+                .accessibilityLabel("Année \(shownIndex + 1) sur \(memoriesByYear.count)")
+            }
+        }
+        .aspectRatio(4 / 3, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
+        // The overlays let taps through, so this opens the year on screen while the
+        // carousel keeps its own swipe.
+        .contentShape(Rectangle())
+        .onTapGesture { openShownYear() }
+        // An `onTapGesture` is not a button: VoiceOver announced an image and offered
+        // no action, while « Derniers éléments » just below are real buttons. The
+        // neighbouring photo rows already behave this way.
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(shown.map { title(of: $0.year) } ?? "Ce jour-là")
+        .accessibilityAction { openShownYear() }
+        // Restarted by its own id on every change, so a manual swipe gets the full dwell
+        // instead of being cut short by a timer that had kept running underneath.
+        .task(id: memoryYear) {
+            guard memoriesByYear.count > 1, !reduceMotion else { return }
+            turnStarted = Date()
+            try? await Task.sleep(for: .seconds(Self.turnEvery))
+            guard !Task.isCancelled else { return }
+            // Read at wake time, not captured before the sleep: the set of years may
+            // have been rebuilt while the card was holding its turn.
+            let years = memoriesByYear
+            guard !years.isEmpty else { return }
+            withAnimation(.easeInOut(duration: 0.5)) {
+                rotation += 1
+                memoryYear = years[(shownIndex + 1) % years.count].year
             }
         }
     }
@@ -696,13 +755,26 @@ struct HomeView: View {
         }
     }
 
-    private func load() async {
-        summary = try? await IndexStore.shared.homeSummary()
-        // Snap an unmatched selection — first launch, or a year gone from the index — onto a
-        // page that exists, so the dots and the caption never describe a phantom.
+    /// Only the card: changing the day has no business re-reading the pins or asking the box
+    /// for its disk.
+    private func loadShownDay() async {
+        if let day = shownDay {
+            let found = (try? await IndexStore.shared.memories(on: day)) ?? []
+            // Two quick picks race: only the day still asked for may fill the card.
+            guard day == shownDay else { return }
+            chosenMemories = found
+        }
+        // Snap an unmatched selection — first launch, a year gone from the index, or a day
+        // whose years are not the last one's — onto a page that exists, so the dots and the
+        // caption never describe a phantom.
         if !memoriesByYear.contains(where: { $0.year == memoryYear }) {
             memoryYear = memoriesByYear.first?.year ?? 0
         }
+    }
+
+    private func load() async {
+        summary = try? await IndexStore.shared.homeSummary()
+        await loadShownDay()
         // The shelf shows what the index can still vouch for; a pinned folder it no longer
         // finds goes to the banner instead of standing as a dead card. Same mechanism —
         // `resolveFolders` — the favourites already use through `resolve`.
@@ -806,5 +878,60 @@ private struct WelcomeCard: View {
         .padding(24)
         .background(.quaternary.opacity(0.4),
                     in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
+    }
+}
+
+/// Two wheels, day then month, in the order the day is said in French — and no year, which
+/// is the whole point: « Ce jour-là » spans them all.
+///
+/// Not a `DatePicker`: bound to a `Date`, it lives in the current year and cannot offer
+/// 29 February three years out of four.
+private struct DayPicker: View {
+    let choose: (MonthDay?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var day: MonthDay
+
+    init(initial: MonthDay, choose: @escaping (MonthDay?) -> Void) {
+        self.choose = choose
+        _day = State(initialValue: initial)
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Button("Annuler") { dismiss() }
+                Spacer()
+                Text("Revoir un autre jour").font(.headline)
+                Spacer()
+                Button("Afficher") {
+                    choose(day)
+                    dismiss()
+                }
+                .fontWeight(.semibold)
+            }
+            HStack(spacing: 0) {
+                Picker("Jour", selection: Binding(get: { day.day },
+                                                  set: { day = day.with(day: $0) })) {
+                    ForEach(Array(1...MonthDay.days(in: day.month)), id: \.self) { number in
+                        Text(number == 1 ? "1er" : "\(number)").tag(number)
+                    }
+                }
+                Picker("Mois", selection: Binding(get: { day.month },
+                                                  set: { day = day.with(month: $0) })) {
+                    ForEach(Array(1...12), id: \.self) { month in
+                        Text(MonthDay.monthNames[month - 1]).tag(month)
+                    }
+                }
+            }
+            .pickerStyle(.wheel)
+            Button("Aujourd'hui") {
+                choose(nil)
+                dismiss()
+            }
+        }
+        .padding(20)
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
     }
 }
