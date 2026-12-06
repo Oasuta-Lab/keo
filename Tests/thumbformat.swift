@@ -84,19 +84,23 @@ func checkOpaquePNGsInCacheAreReencoded() {
     let rewritten = CacheEncoding.reencodeOpaquePNGs(in: directory)
     assert(rewritten == 1, "seul le PNG opaque doit être réécrit — \(rewritten) l'ont été")
 
+    // Read before the contents are, since reading a file advances its access time on APFS.
+    for file in [opaque, cutOut, jpeg] {
+        let dates = try! URL(fileURLWithPath: file.path)
+            .resourceValues(forKeys: [.contentModificationDateKey, .contentAccessDateKey])
+        assert(dates.contentModificationDate == old,
+               "le passage ne doit pas rajeunir la date de modification de \(file.lastPathComponent)")
+        assert(dates.contentAccessDate == old,
+               "le passage ne doit pas rajeunir la date d'accès de \(file.lastPathComponent), "
+             + "que l'éviction lit en premier")
+    }
+
     let after = try! Data(contentsOf: opaque)
     assert(after.starts(with: [0xFF, 0xD8]), "le PNG opaque doit devenir un JPEG")
     assert(after.count * 3 < opaquePNG.count,
            "le JPEG doit peser bien moins que le PNG — \(after.count) contre \(opaquePNG.count)")
     assert(try! Data(contentsOf: cutOut) == cutOutPNG, "un vrai PNG transparent ne bouge pas")
     assert(try! Data(contentsOf: jpeg) == jpegBytes, "un JPEG déjà en cache ne bouge pas")
-
-    let dates = try! URL(fileURLWithPath: opaque.path)
-        .resourceValues(forKeys: [.contentModificationDateKey, .contentAccessDateKey])
-    assert(dates.contentModificationDate == old,
-           "la réécriture ne doit pas rajeunir la date de modification")
-    assert(dates.contentAccessDate == old,
-           "la réécriture ne doit pas rajeunir la date d'accès, que l'éviction lit en premier")
 
     assert(CacheEncoding.reencodeOpaquePNGs(in: directory) == 0,
            "un deuxième passage n'a plus rien à réécrire")

@@ -58,8 +58,9 @@ enum CacheEncoding {
     /// chosen from pixels. A new key would have re-downloaded every thumbnail, including the
     /// JPEGs that were right all along; the pixels are already on disk, losslessly.
     ///
-    /// Both dates are put back afterwards: the cache evicts by them, and a sweep that made
-    /// every rewritten file look freshly used would evict what the user actually browses.
+    /// Both dates are put back on every file inspected, rewritten or not: the cache evicts by
+    /// them, reading even a header advances the access time on APFS, and a sweep that made
+    /// files look freshly used would evict what the user actually browses.
     /// Returns how many files were rewritten.
     @discardableResult
     static func reencodeOpaquePNGs(in directory: URL) -> Int {
@@ -72,6 +73,13 @@ enum CacheEncoding {
         for file in files {
             guard let dates = try? file.resourceValues(forKeys: keys),
                   let handle = try? FileHandle(forReadingFrom: file) else { continue }
+            defer {
+                var restored = URLResourceValues()
+                restored.contentModificationDate = dates.contentModificationDate
+                restored.contentAccessDate = dates.contentAccessDate
+                var target = file
+                try? target.setResourceValues(restored)
+            }
             let head = (try? handle.read(upToCount: 8)) ?? Data()
             try? handle.close()
             guard isPNG(head),
@@ -80,12 +88,6 @@ enum CacheEncoding {
                   !isTransparent(image),
                   let jpeg = encode(image),
                   (try? jpeg.write(to: file, options: .atomic)) != nil else { continue }
-
-            var restored = URLResourceValues()
-            restored.contentModificationDate = dates.contentModificationDate
-            restored.contentAccessDate = dates.contentAccessDate
-            var target = file
-            try? target.setResourceValues(restored)
             rewritten += 1
         }
         return rewritten
