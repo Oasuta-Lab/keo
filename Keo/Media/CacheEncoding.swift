@@ -50,6 +50,13 @@ enum CacheEncoding {
         return out as Data
     }
 
+    /// Whether the sweep may put a file's dates back: only if the last write to it was the
+    /// sweep's own. Any other date means `DiskCache.read` touched it meanwhile, and that
+    /// touch is what keeps the thumbnail just viewed out of the trim that follows.
+    static func mayRestoreDates(expected: Date?, current: Date?) -> Bool {
+        expected != nil && current == expected
+    }
+
     static func isPNG(_ data: Data) -> Bool {
         data.starts(with: [0x89, 0x50, 0x4E, 0x47])
     }
@@ -75,15 +82,13 @@ enum CacheEncoding {
         for file in files {
             guard let dates = try? file.resourceValues(forKeys: keys),
                   let handle = try? FileHandle(forReadingFrom: file) else { continue }
-            var wrote = false
-            var touchedMeanwhile = false
-            func untouched() -> Bool {
-                let now = try? URL(fileURLWithPath: file.path)
-                    .resourceValues(forKeys: [.contentModificationDateKey])
-                return now?.contentModificationDate == dates.contentModificationDate
+            var expected = dates.contentModificationDate
+            func current() -> Date? {
+                (try? URL(fileURLWithPath: file.path)
+                    .resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             }
             defer {
-                if !touchedMeanwhile && (wrote || untouched()) {
+                if mayRestoreDates(expected: expected, current: current()) {
                     var restored = URLResourceValues()
                     restored.contentModificationDate = dates.contentModificationDate
                     restored.contentAccessDate = dates.contentAccessDate
@@ -98,9 +103,9 @@ enum CacheEncoding {
                   let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
                   !isTransparent(image),
                   let jpeg = encode(image) else { continue }
-            touchedMeanwhile = !untouched()
+            let beforeWrite = current()
             guard (try? jpeg.write(to: file, options: .atomic)) != nil else { continue }
-            wrote = true
+            if beforeWrite == expected { expected = current() }
             rewritten += 1
         }
         return rewritten

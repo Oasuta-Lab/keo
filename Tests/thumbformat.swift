@@ -104,6 +104,15 @@ func checkOpaquePNGsInCacheAreReencoded() {
 
     assert(CacheEncoding.reencodeOpaquePNGs(in: directory) == 0,
            "un deuxième passage n'a plus rien à réécrire")
+
+    // The grid may read a file while the sweep holds its old dates: that touch must survive.
+    let swept = Date(timeIntervalSince1970: 1_800_000_000)
+    assert(CacheEncoding.mayRestoreDates(expected: swept, current: swept),
+           "un fichier que seul le passage a touché retrouve ses dates")
+    assert(!CacheEncoding.mayRestoreDates(expected: swept, current: swept.addingTimeInterval(1)),
+           "un fichier lu par la grille pendant le passage garde la date de cette lecture")
+    assert(!CacheEncoding.mayRestoreDates(expected: nil, current: nil),
+           "sans date connue, rien n'est restauré")
 }
 
 private func rgba(width: Int, height: Int, alpha: (Int, Int) -> UInt8) -> CGImage {
