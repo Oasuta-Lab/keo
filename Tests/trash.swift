@@ -344,6 +344,15 @@ func checkTrash() async throws {
     FakeBox.state.reset { _, _ in (200, "{\"success\":true}") }
     let idle = try await door.unfinishedMoves(token: "t")
     assert(idle.isEmpty, "une box sans tâche n'en invente pas")
+    for broken in ["{\"success\":true,\"result\":[{\"id\":5,\"type\":\"mv\"}]}",
+                   "{\"success\":true,\"result\":[{\"id\":6,\"type\":\"mv\",\"state\":\"queued\"}]}",
+                   "{\"success\":true,\"result\":{\"id\":7}}"] {
+        FakeBox.state.reset { _, _ in (200, broken) }
+        do {
+            let read = try await door.unfinishedMoves(token: "t")
+            assertionFailure("une liste de tâches illisible n'est pas une liste vide — \(read)")
+        } catch {}
+    }
 
     var doubtful = TrashBatch.Outcome()
     doubtful.unsettled = 1

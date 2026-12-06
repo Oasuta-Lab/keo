@@ -196,13 +196,18 @@ struct TrashTransport: Sendable {
         let tasks: [Entry]
         do {
             tasks = try await read.json(url, token: token, as: [Entry].self)
-        } catch is DecodingError {
-            // The box leaves `result` out entirely when it has no task at all.
+        } catch DecodingError.keyNotFound(let key, let context)
+                    where key.stringValue == "result" && context.codingPath.isEmpty {
+            // The box leaves `result` out entirely when it has no task at all. Anything else
+            // that does not decode throws: a list nobody could read is not an empty list.
             tasks = []
         }
         var found: Set<String> = []
         for task in tasks where task.type == "mv" && task.state != "done" && task.state != "failed" {
-            guard let dst = task.dst else { continue }
+            guard let dst = task.dst else {
+                throw FreeboxError.api(code: "unreadable_task",
+                                       message: "Une tâche de la Freebox ne dit pas où elle déplace.")
+            }
             found.insert(dst)
             if let decoded = FreeboxPath.decode(dst) { found.insert(decoded) }
         }

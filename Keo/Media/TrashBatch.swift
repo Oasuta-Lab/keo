@@ -118,7 +118,17 @@ actor TrashBatch {
         let pending = finished ? false : await stillPending(move.destination, client: client)
         if !pending, let verdict = await look(files, source: move.source,
                                               destination: move.destination, client: client) {
-            try await store.settleTrash(verdict, source: move.source)
+            do {
+                try await store.settleTrash(verdict, source: move.source)
+            } catch {
+                // The box has shown the verdict, the index could not record it: the journal
+                // survived the rollback and the next launch settles it. Until then this move
+                // is uncertain, never "nothing moved".
+                outcome.unsettled += 1
+                log("trash settle FAILED source=\(move.source) error=\(error)")
+                if let failure { throw failure }
+                return
+            }
             outcome.moved += verdict.moved
             outcome.stayed += verdict.stayed
             outcome.vanished += verdict.vanished
