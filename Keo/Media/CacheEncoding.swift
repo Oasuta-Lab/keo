@@ -60,7 +60,9 @@ enum CacheEncoding {
     ///
     /// Both dates are put back on every file inspected, rewritten or not: the cache evicts by
     /// them, reading even a header advances the access time on APFS, and a sweep that made
-    /// files look freshly used would evict what the user actually browses.
+    /// files look freshly used would evict what the user actually browses. A file the grid
+    /// touched meanwhile keeps that touch instead: restoring over it would make the thumbnail
+    /// just viewed look stale to the trim that follows.
     /// Returns how many files were rewritten.
     @discardableResult
     static func reencodeOpaquePNGs(in directory: URL) -> Int {
@@ -73,12 +75,21 @@ enum CacheEncoding {
         for file in files {
             guard let dates = try? file.resourceValues(forKeys: keys),
                   let handle = try? FileHandle(forReadingFrom: file) else { continue }
+            var wrote = false
+            var touchedMeanwhile = false
+            func untouched() -> Bool {
+                let now = try? URL(fileURLWithPath: file.path)
+                    .resourceValues(forKeys: [.contentModificationDateKey])
+                return now?.contentModificationDate == dates.contentModificationDate
+            }
             defer {
-                var restored = URLResourceValues()
-                restored.contentModificationDate = dates.contentModificationDate
-                restored.contentAccessDate = dates.contentAccessDate
-                var target = file
-                try? target.setResourceValues(restored)
+                if !touchedMeanwhile && (wrote || untouched()) {
+                    var restored = URLResourceValues()
+                    restored.contentModificationDate = dates.contentModificationDate
+                    restored.contentAccessDate = dates.contentAccessDate
+                    var target = file
+                    try? target.setResourceValues(restored)
+                }
             }
             let head = (try? handle.read(upToCount: 8)) ?? Data()
             try? handle.close()
@@ -86,8 +97,10 @@ enum CacheEncoding {
                   let source = CGImageSourceCreateWithURL(file as CFURL, nil),
                   let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
                   !isTransparent(image),
-                  let jpeg = encode(image),
-                  (try? jpeg.write(to: file, options: .atomic)) != nil else { continue }
+                  let jpeg = encode(image) else { continue }
+            touchedMeanwhile = !untouched()
+            guard (try? jpeg.write(to: file, options: .atomic)) != nil else { continue }
+            wrote = true
             rewritten += 1
         }
         return rewritten
