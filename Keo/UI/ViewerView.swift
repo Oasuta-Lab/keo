@@ -797,7 +797,7 @@ private struct DocumentPage: View {
 // MARK: - UIKit bridges
 
 /// UIScrollView does pinch, pan, momentum and double-tap zoom better than anything hand-rolled.
-private struct ZoomableImage: UIViewRepresentable {
+struct ZoomableImage: UIViewRepresentable {
     let image: UIImage
     @Binding var zoomed: Bool
 

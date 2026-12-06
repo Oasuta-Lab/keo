@@ -40,6 +40,7 @@ struct HomeView: View {
     @State private var unseenArrivals = 0
     /// The "À supprimer" pile, counted. Its row only exists while something is in it.
     @State private var pile: (count: Int, bytes: Int64) = (0, 0)
+    @State private var triage: TriageRequest?
     /// The *year* on screen, not a page index. Identity and selection used to disagree: the
     /// pages were identified by year but selected by position, so a year set rebuilt under
     /// the carousel — which happens on every indexing batch — left the two naming different
@@ -156,6 +157,9 @@ struct HomeView: View {
         .toolbarVisibility(.hidden, for: .navigationBar)
         .modifier(PushTargets(client: client, declare: true))
         .sheet(isPresented: $showingIndexing) { IndexingView(client: client) }
+        .fullScreenCover(item: $triage) { request in
+            TriageView(client: client, request: request)
+        }
         // Centred, like the rest of the app's questions — see `CollectionsView`.
         .alert("Se déconnecter de la Freebox ?", isPresented: $signingOut) {
             Button("Se déconnecter", role: .destructive) { store.signOut() }
@@ -769,6 +773,15 @@ struct HomeView: View {
                 } label: {
                     LibraryRow(icon: "chart.bar", title: "Statistiques", detail: nil)
                 }
+                Divider().padding(.leading, 52)
+                // A cover, like the viewer: nothing is pushed, so no destination is declared.
+                Button {
+                    triage = TriageRequest(title: "Toutes les photos", scope: .library)
+                } label: {
+                    LibraryRow(icon: "rectangle.stack", title: "Trier",
+                               detail: "Photo par photo")
+                }
+                .buttonStyle(.plain)
                 Divider().padding(.leading, 52)
                 if pile.count > 0 {
                     // Pushed through the stack's path, like every grid: the destination is

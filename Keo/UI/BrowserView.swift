@@ -92,6 +92,7 @@ struct BrowserView: View {
     /// Items of this listing the pile hides. Kept rather than dropped, so an undo brings
     /// them back without asking the box again, dates and all.
     @State private var hidden: [Item] = []
+    @State private var triage: TriageRequest?
 
     private var isPile: Bool { source == .discards }
 
@@ -258,6 +259,9 @@ struct BrowserView: View {
                 // Fires once the dismiss transition has landed: re-sorting mid-flight
                 // would move the very cell the photo is flying back to.
                 .onDisappear { applyPendingDates() }
+        }
+        .fullScreenCover(item: $triage) { request in
+            TriageView(client: client, request: request)
         }
         .sheet(item: $downloader.share) { payload in
             ShareSheet(urls: payload.urls)
@@ -770,6 +774,15 @@ struct BrowserView: View {
                             ForEach(Granularity.allCases, id: \.self) { option in
                                 Label(option.label, systemImage: option.systemImage).tag(option)
                             }
+                        }
+                    }
+
+                    // Not on the pile, which is the result of a sort, nor in Keo's trash.
+                    if !isPile, !KeoTrash.contains(path),
+                       contents.media.contains(where: { $0.kind == .image }) {
+                        Button("Trier ces photos", systemImage: "rectangle.stack") {
+                            triage = TriageRequest(title: title,
+                                                   scope: .items(contents.media + hidden))
                         }
                     }
                 } label: {
