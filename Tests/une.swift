@@ -1,0 +1,83 @@
+import Foundation
+
+// What leads Home, and how the years and the latest moment are said. Pure: no index needed.
+func checkFrontPage() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+    let french = Locale(identifier: "fr_FR")
+    func day(_ y: Int, _ m: Int, _ d: Int, hour: Int = 12) -> Date {
+        calendar.date(from: DateComponents(year: y, month: m, day: d, hour: hour))!
+    }
+    func photo(_ path: String, _ date: Date?, mime: String = "image/jpeg") -> Item {
+        Item(path: path, name: String(path.split(separator: "/").last!), isDirectory: false,
+             size: 1, modified: day(2026, 12, 6), mimeType: mime, captureDate: date)
+    }
+
+    // Years: newest first, one page each, undated photos left out rather than given the
+    // modification date.
+    let memories = [photo("/NAS/a.jpg", day(2019, 12, 6)), photo("/NAS/b.jpg", day(2023, 12, 6)),
+                    photo("/NAS/c.jpg", day(2019, 12, 6, hour: 18)), photo("/NAS/d.jpg", nil),
+                    photo("/NAS/e.jpg", day(2016, 12, 6))]
+    let years = FrontPage.years(of: memories, calendar: calendar)
+    assert(years.map(\.year) == [2023, 2019, 2016],
+           "les pastilles vont de la plus récente à la plus ancienne : \(years.map(\.year))")
+    assert(years[1].items.count == 2, "deux photos de 2019, une seule pastille")
+    assert(years.allSatisfy { $0.items.allSatisfy { $0.captureDate != nil } },
+           "une photo sans date de prise de vue n'a pas d'année, et n'en reçoit pas")
+    assert(FrontPage.years(of: [photo("/NAS/d.jpg", nil)], calendar: calendar).isEmpty,
+           "que des photos sans date : aucune pastille, pas d'année 0")
+
+    // The lead: memories win; otherwise the newest dated photo's folder; otherwise plain.
+    let raclette = photo("/NAS/Photos/2026/12 Raclette chez Aoife/IMG_0964.JPG", day(2026, 12, 4))
+    let forest = photo("/NAS/Photos/2026/11 Forêt/IMG_0901.JPG", day(2026, 11, 29))
+    assert(FrontPage.lead(years: years, recent: [raclette]) == .memories,
+           "un jour avec des souvenirs, la une est « Ce jour-là »")
+    guard case .moment(let moment) = FrontPage.lead(years: [], recent: [raclette, forest]) else {
+        fatalError("un jour sans souvenir, la une doit montrer le dernier moment")
+    }
+    assert(moment.cover == raclette, "la photo de une est la plus récente")
+    assert(moment.path == "/NAS/Photos/2026/12 Raclette chez Aoife",
+           "la une ouvre le dossier de la photo : \(moment.path)")
+    assert(moment.name == "12 Raclette chez Aoife", "le titre de la grille garde le vrai nom")
+    assert(moment.title == "Raclette chez Aoife", "la une dit le nom sans le préfixe de tri")
+
+    let undated = photo("/NAS/Photos/Vrac/IMG_0001.JPG", nil)
+    guard case .moment(let skipped) = FrontPage.lead(years: [], recent: [undated, forest]) else {
+        fatalError("une photo sans date ne doit pas empêcher le dernier moment")
+    }
+    assert(skipped.cover == forest, "une photo sans date ne fait pas la une : sa place est inconnue")
+    assert(FrontPage.lead(years: [], recent: []) == .plain,
+           "ni souvenir ni photo récente : l'en-tête simple, rien d'inventé")
+    assert(FrontPage.lead(years: [], recent: [undated]) == .plain,
+           "rien de daté : l'en-tête simple")
+    assert(FrontPage.lead(years: [], recent: [photo("/loose.jpg", day(2026, 12, 1))]) == .plain,
+           "une photo sans dossier à ouvrir ne fait pas la une")
+
+    // Sort prefixes.
+    assert(FrontPage.spoken("08 Bretagne") == "Bretagne", "« 08 » est un préfixe de tri")
+    assert(FrontPage.spoken("02 - Ski") == "Ski", "un préfixe suivi d'un tiret")
+    assert(FrontPage.spoken("3 mousquetaires") == "3 mousquetaires", "un seul chiffre fait partie du nom")
+    assert(FrontPage.spoken("2023 Noël") == "2023 Noël", "quatre chiffres sont une année : on la garde")
+    assert(FrontPage.spoken("12") == "12", "un nom qui n'est qu'un nombre reste entier")
+    assert(FrontPage.spoken("101 dalmatiens") == "101 dalmatiens", "trois chiffres font partie du nom")
+    assert(FrontPage.spoken("1er mai") == "1er mai", "« 1er » n'est pas un préfixe de tri")
+    assert(FrontPage.spoken("12 -") == "12 -", "rien après le préfixe : le nom reste entier")
+    assert(FrontPage.spoken("Anniversaires") == "Anniversaires", "un nom sans préfixe ne bouge pas")
+
+    // When.
+    let now = day(2026, 12, 6, hour: 19)
+    func when(_ date: Date) -> String {
+        FrontPage.when(date, now: now, locale: french, calendar: calendar)
+    }
+    assert(when(day(2026, 12, 6, hour: 8)) == "Aujourd'hui", "le jour même : \(when(day(2026, 12, 6, hour: 8)))")
+    assert(when(day(2026, 12, 5, hour: 23)) == "Hier", "la veille, même tard le soir")
+    assert(when(day(2026, 12, 4)) == "Vendredi", "dans la semaine, le jour seul : \(when(day(2026, 12, 4)))")
+    assert(when(day(2026, 11, 29)) == "Dimanche 29 novembre",
+           "au-delà d'une semaine, la date : \(when(day(2026, 11, 29)))")
+    assert(when(day(2025, 12, 31)) == "31 décembre 2025",
+           "une autre année se dit avec l'année : \(when(day(2025, 12, 31)))")
+    assert(when(day(2026, 11, 30)) == "Lundi", "six jours avant, c'est encore « lundi »")
+    assert(when(day(2026, 11, 29)) != "Dimanche", "sept jours avant, « dimanche » serait aujourd'hui")
+
+    print("ok — la une de l'accueil (années, dernier moment, préfixes, dates)")
+}

@@ -208,24 +208,76 @@ in the chrome.** Apple's two warmest apps, Journal and Fitness, have rigorously 
 chrome. The warmth comes from elsewhere: from the person's content, from the language, and
 from a single character strictly rationed. System skeleton, personal flesh.
 
-Home shows, in order: **Ce jour-là** (On this day: the photos taken on this date in past
-years, one page per year, the text laid on the gradient of the photo itself, the user's own
-colour, without a line of palette extraction), the **pinned folders**, the **latest photos
-by capture date** (which no NAS gallery does honestly: Plex and Jellyfin sort by import date,
-which on a NAS is the copy date, precisely the lie this index exists to correct), and the
-**Bibliothèque** (Library) card.
+Home shows, in order: **the front page** (« Ce jour-là », On this day: the photos taken on
+this date in past years, one page per year, edge to edge under the status bar, the text laid
+on the gradient of the photo itself, the user's own colour, without a line of palette
+extraction), the **pinned folders**, **Ranger** (Trier, Comparer les photos similaires,
+À supprimer), the **latest photos by capture date** (which no NAS gallery does honestly: Plex
+and Jellyfin sort by import date, which on a NAS is the copy date, precisely the lie this
+index exists to correct), the latest arrivals, and the **Bibliothèque** (Library) card.
 
 Everything comes out of the local index: five queries, not the dozen of `statistics`, because
 this screen opens on every launch. The box can stay off all day without Home so much as
 blinking, which is the point, since it sits on the home network and the phone is not on it
 two thirds of the time.
 
+### The front page
+
+The first of the three directions studied for a new Home (« La une »), in its first step: the
+photograph of the day goes from a 4:3 card to the full width, up under the status bar, about
+55 % of the screen, with the date and the logotype on it. The rest of the page did not move,
+except that the gestures of the week came up to it.
+
+- **What leads** is decided outside SwiftUI (`FrontPage`, `Keo/UI/`, checked in
+  `Tests/une.swift`). A day with memories: « Ce jour-là ». A day without, which for a modest
+  library is most days: the **latest moment**, the folder the newest dated photo sits in,
+  « DERNIER MOMENT · Raclette chez Aoife · Vendredi · 14 éléments », and under it « Rien ce
+  jour-là dans les années passées ». A tap opens the folder. Only with no dated photo at all
+  does the page fall back to the plain header and the sentence. The folder's sort prefix
+  (« 12 Raclette… ») is not said; four digits are a year and stay.
+- **No query of its own.** The memories come with the summary, the newest photos with their
+  shelf (read first, so the page does not open plain and jump), and the moment's count rides
+  on the pins' `stats(for:)`.
+- **The years are chips** that set `memoryYear` directly; the turn's progress runs inside the
+  chip on screen. The calendar and the bell are round buttons on the photo, siblings of the
+  photo's element so VoiceOver reaches them on their own. The invitation to the morning
+  reminder stays under the photo until it has been answered.
+- **A sharper photo.** The grid's 400 px thumbnail shows first, a 1600 px one replaces it
+  when the box answers.
+- **The ring left the header** for a « Stockage » row in Bibliothèque: next to the date it ran
+  over it at the largest text sizes. The Library rows are plain buttons now: a link and a
+  menu resolve `.primary` to the accent, which put « Vérifié il y a 2 h » at 1.37:1. A row's
+  detail goes under its title whenever both do not fit on one line.
+
+To check by hand, on the device:
+
+1. A day with memories: the photo reaches the top edge, the status bar and « DIMANCHE
+   6 DÉCEMBRE » / Keo read in white, the chips show the years, newest first. A chip jumps to
+   its year; the progress runs in the selected chip; with Reduce Motion nothing turns.
+2. A tap on the photo opens « Ce jour-là en <année> »; back, the page has not reloaded and the
+   year is the same.
+3. A very light photo under the title and the date: both still readable.
+4. A day without memories (the calendar → a day with nothing): « DERNIER MOMENT », the
+   folder name without its number, the day and the count, then « Rien le … dans les années
+   passées » and « Revenir à aujourd'hui ». A tap opens the folder.
+5. VoiceOver: the date, Keo, « Choisir un autre jour », « Rappel du matin… », then the photo as
+   one button that says the year and the count, then the chips, each « 2023 », the shown one
+   selected.
+6. Text size at the largest accessibility setting: the date wraps instead of running under
+   the buttons, the photo grows with its caption, the Library rows put their detail under
+   their title; nothing is hyphenated.
+7. Light and dark: the photo is the same, the cards below follow the appearance.
+8. Ranger: Trier opens the sort, Comparer the duel, À supprimer the pile (only when it holds
+   something). Bibliothèque: Indexation, Statistiques, Stockage, Freebox, all in the text
+   colour.
+9. Pull to refresh still starts a discovery.
+
 ### Catching up on a missed day
 
-« Ce jour-là » changes at midnight, so a day not opened was a day lost. A line under the card,
-**Choisir un autre jour**, opens two wheels, day then month, and the card shows that day for
-every year; **Revenir à aujourd'hui** brings today back. The line also stands when the day is
-empty, which is precisely when someone needs a way to the day before.
+« Ce jour-là » changes at midnight, so a day not opened was a day lost. The calendar button on
+the photo, **Choisir un autre jour**, opens two wheels, day then month, and the card shows that day for
+every year; **Revenir à aujourd'hui**, on the photo, brings today back. The button also stands
+when the day is empty, which is precisely when someone needs a way to the day before.
 
 - **No year, so not a `DatePicker`.** Bound to a `Date`, a picker lives in the current year,
   and in 2026 it cannot offer 29 February. `MonthDay` (`Keo/Media/`) lets February go to 29,
@@ -248,9 +300,9 @@ To check by hand, on the device:
    the library, a tap opens « 25 décembre <année> » with the right photos.
 2. **Revenir à aujourd'hui**: the card shows today again and the eyebrow « CE JOUR-LÀ ».
 3. An empty day: pick a day with nothing. « Rien le … dans les années passées » shows with the
-   line, and the line still leads back.
-4. A day where today is empty: the line stands alone under « Rien ce jour-là … »; yesterday
-   can be picked from it.
+   latest moment, and « Revenir à aujourd'hui » still leads back.
+4. A day where today is empty: the calendar stands on the latest moment, over « Rien ce
+   jour-là … »; yesterday can be picked from it.
 5. 29 February: offered by the wheel, shows only leap years; from 31 janvier, turning to
    février lands on 29.
 6. 1er janvier and 31 décembre: a photo taken around midnight on New Year's Eve sits on the
@@ -277,9 +329,9 @@ and a tap opens Home on that day's card.
 - **The count is the card's.** `IndexStore.memoryYears(on:before:)` shares its SQL filter
   with the card's query: capture date only, this morning's own photos excluded. A
   notification that promises three photos opens on those three.
-- **Asked when it means something.** Not at first launch: a line under the card, **Me le
-  rappeler chaque matin**, asks iOS once. After any answer the line gives way to a bell beside
-  « Choisir un autre jour »: filled when mornings ring, a tap offers **Ne plus me rappeler**;
+- **Asked when it means something.** Not at first launch: a line under the photo, **Me le
+  rappeler chaque matin**, asks iOS once. The bell on the photo, beside the calendar, asks the
+  same until then; after any answer the line goes away and the bell is: filled when mornings ring, a tap offers **Ne plus me rappeler**;
   struck through when they do not, a tap turns them back on, or opens Settings when iOS
   holds the refusal.
 - **Local, and nothing else.** No server, no push, nothing read from or written to the NAS.
