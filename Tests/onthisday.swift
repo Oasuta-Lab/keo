@@ -1,10 +1,10 @@
 import Foundation
 
-/// « Ce jour-là » pour un jour choisi : le jour et le mois sans l'année, puis la requête sur la
-/// vraie SQLite. Ce qui casse ici ne se voit pas à l'écran — un 29 février introuvable, un
-/// réveillon rangé dans la mauvaise année, une copie de Noël prise pour un souvenir.
+/// « Ce jour-là » for a chosen day: the day and month without a year, then the query on the
+/// real SQLite. What breaks here does not show on screen — a 29 February nowhere to be found,
+/// a New Year's Eve filed under the wrong year, a Christmas copy taken for a memory.
 func checkChosenDay() async throws {
-    // --- le jour sans l'année ---------------------------------------------------------------
+    // --- the day without a year ------------------------------------------------------------
     assert(MonthDay(month: 2, day: 29) != nil,
            "le 29 février se choisit toujours, même une année qui n'en a pas")
     assert(MonthDay(month: 2, day: 30) == nil && MonthDay(month: 4, day: 31) == nil
@@ -28,8 +28,8 @@ func checkChosenDay() async throws {
            && MonthDay(month: 12, day: 25)!.label == "25 décembre",
            "\(MonthDay(month: 2, day: 29)!.label), \(MonthDay(month: 12, day: 25)!.label)")
 
-    // Le même instant n'est pas le même jour partout : le jour se lit dans le fuseau local,
-    // comme 'localtime' le relit dans la base.
+    // The same instant is not the same day everywhere: the day is read in the local time
+    // zone, the way 'localtime' reads it back in the database.
     let paris = TimeZone(identifier: "Europe/Paris")!
     let tokyo = TimeZone(identifier: "Asia/Tokyo")!
     var parisCalendar = Calendar(identifier: .gregorian)
@@ -40,7 +40,7 @@ func checkChosenDay() async throws {
            && MonthDay(reveillonParis, timeZone: tokyo) == MonthDay(month: 1, day: 1),
            "31 décembre à Paris, déjà le 1er janvier à Tokyo")
 
-    // --- le choix revient à aujourd'hui de lui-même ------------------------------------------
+    // --- the choice falls back to today on its own -------------------------------------------
     let now = parisCalendar.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 10))!
     let christmas = MonthDay(month: 12, day: 25)!
     assert(DayChoice(day: christmas, madeOn: now.addingTimeInterval(-3_600))
@@ -53,14 +53,14 @@ func checkChosenDay() async throws {
             .shown(now: now, calendar: parisCalendar) == nil,
            "un choix d'hier ne survit pas au changement de jour")
 
-    // --- la requête, sur la vraie SQLite -----------------------------------------------------
+    // --- the query, on the real SQLite ---------------------------------------------------------
     let home = FileManager.default.temporaryDirectory
         .appendingPathComponent("keo-jour-\(ProcessInfo.processInfo.processIdentifier)")
     try? FileManager.default.removeItem(at: home)
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: home) }
 
-    /// Dans le fuseau de la machine, comme `strftime(…, 'localtime')` la relira.
+    /// In the machine's time zone, the way `strftime(…, 'localtime')` will read it back.
     func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 12, _ minute: Int = 0) -> Date {
         Calendar.current.date(from: DateComponents(year: year, month: month, day: day,
                                                   hour: hour, minute: minute))!
@@ -80,9 +80,9 @@ func checkChosenDay() async throws {
         (media("reveillon.jpg"), date(2019, 12, 31, 23, 30)),
         (media("minuit.jpg"), date(2020, 1, 1, 0, 30)),
         (media("noel25.jpg"), date(2025, 12, 25)),
-        // Copiée sur le NAS un 25 décembre, sans date de prise : ce n'est pas un Noël.
+        // Copied to the NAS on 25 December, no capture date: not a Christmas.
         (media("copie.jpg", modified: date(2021, 12, 25)), nil),
-        // Prise un 14 juillet, copiée un 25 décembre : elle appartient au 14 juillet.
+        // Taken on 14 July, copied on 25 December: it belongs to 14 July.
         (media("feu.jpg", modified: date(2020, 12, 25)), date(2018, 7, 14)),
         (media("toussaint.jpg"), date(2026, 11, 1)),
         (media("aujourdhui.jpg"), date(2026, 12, 6, 9)),
@@ -115,8 +115,8 @@ func checkChosenDay() async throws {
     let tomorrow = try await names(12, 6, before: date(2026, 12, 7, 8))
     assert(tomorrow == ["aujourdhui.jpg"], "le lendemain, elles le deviennent — \(tomorrow)")
 
-    // Le jour choisi et « aujourd'hui » sont la même requête : le rattrapage du lendemain
-    // montre exactement ce que la carte montrait la veille.
+    // A chosen day and today are the same query: catching up the morning after shows exactly
+    // what the card showed the day before.
     let viaToday = try await store.onThisDay(date(2027, 12, 25)).map(\.name)
     let viaChoice = try await names(12, 25, before: date(2027, 12, 26))
     assert(viaToday == viaChoice && viaToday == ["noel25.jpg"],
