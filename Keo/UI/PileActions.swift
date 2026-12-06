@@ -21,11 +21,14 @@ enum PileActions {
 
     /// `items` already carries any Live video that went with its still: the grid and the
     /// viewer both hold the pairing, so a still never comes back without its half.
-    static func putBack(_ items: [Item], counted: Int, undoer: Undoer) async {
-        guard !items.isEmpty else { return }
-        try? await IndexStore.shared.restore(items)
+    @discardableResult
+    static func putBack(_ items: [Item], counted: Int, undoer: Undoer) async -> Bool {
+        guard !items.isEmpty,
+              let restored = try? await IndexStore.shared.restore(items),
+              !restored.isEmpty else { return false }
         undoer.record(DiscardPile.putBackLabel(max(counted, 1))) {
-            try? await IndexStore.shared.discard(items)
+            try? await IndexStore.shared.discard(restored, companions: false)
         }
+        return true
     }
 }

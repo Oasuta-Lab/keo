@@ -980,8 +980,12 @@ actor IndexStore {
     /// A still takes its Live video along only under `DiscardPile.companion`, judged on
     /// what the index knows of the folder, never on the item handed in: a fresh listing
     /// carries no identifier, and a folder the index never read gives no evidence at all.
+    ///
+    /// \`companions: false\` re-inserts exactly the items given — what undoing a « Remettre »
+    /// needs: the index may have learned an identifier since, and an undo must not add a
+    /// video that was not in the pile before.
     @discardableResult
-    func discard(_ items: [Item]) throws -> [Item] {
+    func discard(_ items: [Item], companions: Bool = true) throws -> [Item] {
         try open()
         let chosen = DiscardPile.eligible(items)
         guard !chosen.isEmpty else { return [] }
@@ -1005,7 +1009,7 @@ actor IndexStore {
             for item in chosen { try put(item) }
 
             var asked: Set<String> = []
-            for still in chosen where still.kind == .image {
+            for still in chosen where companions && still.kind == .image {
                 let folder = (still.path as NSString).deletingLastPathComponent
                 guard asked.insert(folder + "|" + LivePhotos.key(still.name)).inserted else {
                     continue
@@ -1026,11 +1030,14 @@ actor IndexStore {
         return added
     }
 
-    /// Puts files back where every screen can see them. Nothing to undo on the NAS: the
-    /// pile never left the device.
-    func restore(_ items: [Item]) throws {
+    /// Puts files back where every screen can see them, and returns exactly what left the
+    /// pile — the undo re-inserts that and nothing else. Nothing to undo on the NAS: the pile
+    /// never left the device.
+    @discardableResult
+    func restore(_ items: [Item]) throws -> [Item] {
         try open()
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty else { return [] }
+        var removed: [Item] = []
         try exec("BEGIN IMMEDIATE")
         do {
             var statement: OpaquePointer?
@@ -1041,6 +1048,7 @@ actor IndexStore {
                 bind(statement, 1, item.path)
                 sqlite3_bind_int64(statement, 2, item.size)
                 guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.write(message) }
+                if sqlite3_changes(db) > 0 { removed.append(item) }
             }
             try bumpDiscardRevision()
             try exec("COMMIT")
@@ -1048,6 +1056,7 @@ actor IndexStore {
             try? exec("ROLLBACK")
             throw error
         }
+        return removed
     }
 
     /// The whole pile, newest first, with the capture dates the index knows — so its grid

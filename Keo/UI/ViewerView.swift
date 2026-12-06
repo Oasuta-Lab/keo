@@ -13,6 +13,7 @@ struct ViewerView: View {
     /// Pages taken out by the heavy slot, with where they stood, so an undo from the
     /// banner up here puts the photo back in the pager as well as in the grid.
     @State private var removed: [(item: Item, index: Int)] = []
+    @State private var acting = false
     /// The hidden `.MOV` of each Live Photo, by the still it belongs to.
     let companions: [Item.ID: Item]
     /// Reported back so the grid knows which cell to fly home to, and scrolls it into view.
@@ -149,15 +150,23 @@ struct ViewerView: View {
     }
 
     /// Sets the photo aside — or, opened from the pile, puts it back — then moves on.
+    ///
+    /// Locked while it runs: a second tap before SQLite answers would otherwise remove a
+    /// second page on the strength of the first one's index. The page is found again by
+    /// identity after the wait, never by the position captured before it.
     private func heavyAction() {
-        guard let current, let index = indexByID[current.id] else { return }
+        guard !acting, let current else { return }
+        acting = true
         Task {
+            defer { acting = false }
+            let done: Bool
             if pile {
                 let halves = [current] + (companions[current.id].map { [$0] } ?? [])
-                await PileActions.putBack(halves, counted: 1, undoer: undoer)
+                done = await PileActions.putBack(halves, counted: 1, undoer: undoer)
             } else {
-                guard await PileActions.setAside([current], undoer: undoer) else { return }
+                done = await PileActions.setAside([current], undoer: undoer)
             }
+            guard done, let index = items.firstIndex(where: { $0.id == current.id }) else { return }
             removed.append((current, index))
             items.remove(at: index)
             indexByID = Self.index(items)
@@ -355,6 +364,7 @@ struct ViewerView: View {
             Button { heavyAction() } label: {
                 ActionGlyph(pile ? "arrow.uturn.backward" : "trash")
             }
+            .disabled(acting)
             .accessibilityLabel(pile ? "Remettre" : "Supprimer")
 
             Menu {

@@ -161,6 +161,18 @@ func checkDiscardPile() async throws {
     assert(shown.media.contains { $0.name == "IMG_8.MOV" },
            "la vidéo restée seule redevient une vidéo visible dans la grille")
 
+    // Undoing a « Remettre » re-inserts what left the pile, nothing more — even when the
+    // index has since learned the identifier that would now take the video along.
+    try await store.commit([(file("IMG_8.MOV", in: album, mime: mov, size: 2_100, cid: "LIVE-8"),
+                             shot)], in: album, generation: try await store.beginGeneration())
+    let putBack = try await store.restore([lone, file("absent.jpg", in: album)])
+    assert(putBack == [lone], "« Remettre » rend exactement ce qui a quitté la pile — \(putBack)")
+    let redo = try await store.discard(putBack, companions: false)
+    assert(redo == [lone], "l'annulation remet la photo seule — \(redo.map(\.name))")
+    let afterUndo = try await store.discardKeys()
+    assert(!afterUndo.contains(DiscardKey(loneClip)),
+           "la vidéo, absente de la pile avant la remise, n'y entre pas à l'annulation")
+
     // The pile follows a file the index sees move, like a favourite.
     let generation = try await store.beginGeneration()
     let stamp = FolderStamp.Completion(modified: Date(), childCount: 1, mediaCount: 1,
