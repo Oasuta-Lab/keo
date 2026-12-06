@@ -1134,6 +1134,67 @@ iCloud sync below mirrors, and nothing else.
 A collection borrows from the index the capture date it already knows, so it sorts and groups
 exactly like a folder.
 
+## The "À supprimer" pile
+
+The owner wants to be able to get rid of files. Keo still never writes to the NAS, so the
+first step is a pile kept on the phone: **« Supprimer » sets a file aside**, and that is all.
+Emptying the pile into a « Corbeille Keo » on the box is a later, separate door, with its own
+change to the non-negotiable rule; nothing in this step touches `ReadOnlyTransport`.
+
+- **The gesture.** First slot of the viewer's capsule, last line of a grid's long-press menu,
+  first action of the selection bar. A file at a time, any kind, **never a folder**: folder
+  tiles have their own menu and `DiscardPile.eligible` refuses them anyway. No confirmation,
+  because nothing is destroyed: the banner says « Mis de côté · Annuler », a shake goes
+  further back, and the viewer moves on to the next photo as Photos does.
+- **Where it lives.** A `discard` table in `index.sqlite`, keyed on path + size like
+  `favourite`, and moved with it when `resolve` repaths a file. A new table rather than a
+  column on `file`: no default value can ever claim the library was set aside (the schema
+  migration trap). It outlives « Tout relire depuis zéro », and it is **not journalled to
+  iCloud**: one person's marks must not show up on another's phone.
+- **Hidden, not purged.** The `file` row stays, so putting a file back is instant and the walk
+  keeps seeing it as present. Grids filter the listing through `DiscardPile.split` (a hidden
+  item is kept aside, so an undo brings it back without asking the box); every query that
+  shows the index adds `kept()` / `keptByID()`: search, years, « Ce jour-là », the morning
+  reminder, « Dernières photos », « Derniers ajouts », folder covers and date spans, the
+  statistics, the widget. What is deliberately left alone: folder weights and media counts
+  (`folder.bytes`, `media_count`), which say what the NAS occupies — and the file is still on
+  the NAS — and the indexing counters.
+- **Live Photos.** The still takes its `.MOV` along only under the study's strict rule,
+  `DiscardPile.companion`, judged on what the index knows of the folder: the video carries an
+  identifier equal to a still's of that name (both read, both equal), **and** the last still of
+  that name is leaving (dropping the JPEG while keeping the HEIC keeps the video). Any doubt
+  and the video stays — in a grid it then becomes a visible video again, which is cosmetic;
+  taking a real video along with a homonymous photo would lose it.
+- **The pile itself.** « À supprimer · N fichiers · X Go » in the home Bibliothèque card, only
+  while the pile is not empty. It opens an ordinary `BrowserView` on `BrowserSource.discards`,
+  pushed through `\.stackPath` like every grid (no new destination). « Tout remettre » in the
+  toolbar, « Remettre » per file (menu, selection, viewer). A still comes back with the video
+  that left with it. There is deliberately no « Déplacer dans la corbeille » yet.
+- **Widget and reminders.** The pile's revision is part of the widget's render signature, and a
+  change to the pile replans the mornings, so neither waits for the next pass.
+
+### Checking the pile by hand
+
+On the device, box reachable or not (nothing here needs it):
+
+1. Open a folder, long-press a photo: « Supprimer » is the last line, in red. Tap it: the tile
+   leaves, the banner says « Mis de côté ». « Annuler »: the tile comes back where it was.
+2. Long-press a folder tile: no « Supprimer ».
+3. In full screen, the trash is the first slot. Tap it: the viewer moves to the next photo; on
+   the last photo of a folder it closes. « Annuler » from the banner in the viewer brings the
+   photo back into the pager and the grid.
+4. Select three files, trash in the selection bar: « 3 fichiers mis de côté ».
+5. Home: « À supprimer · 4 fichiers · … » appears in Bibliothèque. Tap it: the grid shows the
+   four. « Remettre » on one, then « Tout remettre »: the row disappears from Home.
+6. A Live Photo whose two halves were read (the Live button plays): set it aside, then open
+   the pile: one tile, Live still playable. Put it back: the folder shows it paired again.
+7. A photo shot on today's date in an earlier year: set it aside, « Ce jour-là » no longer
+   shows it; search by its name finds nothing; Statistiques count one photo fewer that year.
+8. A photo pinned in the widget's folder: set it aside, leave the app, the widget redraws
+   without it.
+9. Kill and relaunch: the pile is still there. On a second device on the same iCloud account,
+   the pile is empty.
+
 ## iCloud sync of personalisation
 
 `Keo/Sync/` mirrors the five kinds of personalisation (`favourite`, `shortcut`, `collection`,
@@ -1953,9 +2014,10 @@ where the eye starts, the lightest where the thumb rests.**
 | 4 | Favourite | The most frequent, one tap, reversible: the best position. |
 | — | Live | Detached, in its own bubble. It does not change what is stored but what is on screen; not the same family. |
 
-Keo has an advantage here that no gallery has: **neither Edit nor Delete**, since the NAS is
-read-only. The whole "destructive at the end" problem disappears, and the bar can be organised
-by weight and frequency alone.
+Keo had an advantage here that no gallery has: **neither Edit nor Delete**, since the NAS is
+read-only. That held until the "À supprimer" pile (below): its slot is now the first of the
+capsule, left of the export menu, the heaviest gesture where the eye starts and the thumb
+arrives last, at the opposite end from the heart. It still writes nothing on the NAS.
 
 ### What changes visually
 
@@ -2411,5 +2473,8 @@ which is the "undated" / "not yet read" rule itself.
   all.
 - **No whole-folder download**; selection applies to files.
 - **Downloads in series**; a readable progress bar rather than maximum throughput.
+- **A Live video left behind by the pile stays hidden from search and the shelves.** The grid
+  re-pairs the folder and shows it again, but the index's `live` column still marks it a
+  companion; it resurfaces there the day its still is really gone from the NAS.
 - **No Xcode test target.** The checkable logic is pure and the script above is enough; to be
   added the day code that needs the simulator has to be tested.

@@ -259,6 +259,10 @@ private struct Shelf: View {
     enum Place: Hashable { case home, browse, favourites, collections, search }
 
     @EnvironmentObject private var indexer: Indexer
+    @EnvironmentObject private var undoer: Undoer
+    /// The pile's revision last seen here, so only a change to the pile replans the mornings
+    /// and redraws the widget — not every favourite.
+    @State private var pileSeen: Int64?
     @State private var place: Place = .home
     @State private var browsePath = NavigationPath()
     @State private var searchPath = NavigationPath()
@@ -363,6 +367,20 @@ private struct Shelf: View {
         .task(priority: .utility) {
             await WidgetRenderer.refresh(client: client, indexing: indexer.state.isRunning)
         }
+        // What sits in the pile is hidden from the reminders and the widget as well, and
+        // both were planned before it moved.
+        .onChange(of: undoer.revision) { _, _ in
+            Task {
+                let now = try? await IndexStore.shared.discardRevision()
+                guard let now, now != pileSeen else { return }
+                let first = pileSeen == nil
+                pileSeen = now
+                guard !first else { return }
+                await MorningNotifications.replan()
+                await WidgetRenderer.refresh(client: client, indexing: indexer.state.isRunning)
+            }
+        }
+        .task { pileSeen = try? await IndexStore.shared.discardRevision() }
     }
 
     /// A tap on a widget or a notification. Deliberately resets the stack before pushing: arriving six levels

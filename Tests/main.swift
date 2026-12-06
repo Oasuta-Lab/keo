@@ -722,6 +722,7 @@ print("ok — lecture seule, envelope, chemins, classification, aperçus, dates 
 try await checkIndexStore()
 try await checkMigration()
 try await checkFavourites()
+try await checkDiscardPile()
 try await checkSearch()
 try await checkNotes()
 try await checkLivePhotos()

@@ -5,7 +5,14 @@ import SwiftUI
 
 struct ViewerView: View {
     let client: FreeboxClient
-    let items: [Item]
+    /// The pages, which shrink when a photo is set aside: the viewer then moves on to the
+    /// next one, as Photos does.
+    @State private var items: [Item]
+    /// Opened from the "À supprimer" pile: the heavy slot puts back instead of setting aside.
+    let pile: Bool
+    /// Pages taken out by the heavy slot, with where they stood, so an undo from the
+    /// banner up here puts the photo back in the pager as well as in the grid.
+    @State private var removed: [(item: Item, index: Int)] = []
     /// The hidden `.MOV` of each Live Photo, by the still it belongs to.
     let companions: [Item.ID: Item]
     /// Reported back so the grid knows which cell to fly home to, and scrolls it into view.
@@ -40,17 +47,22 @@ struct ViewerView: View {
 
     /// The dismiss drag rewrites `drag` on every touch frame and the body reads `current`
     /// several times per pass; a linear scan of a 14 600-item folder does not fit in a frame.
-    private let indexByID: [Item.ID: Int]
+    @State private var indexByID: [Item.ID: Int]
 
     init(client: FreeboxClient, items: [Item], companions: [Item.ID: Item] = [:],
-         start: Item, anchor: Binding<Item.ID?>) {
+         start: Item, anchor: Binding<Item.ID?>, pile: Bool = false) {
         self.client = client
-        self.items = items
+        _items = State(initialValue: items)
+        self.pile = pile
         self.companions = companions
         _anchor = anchor
-        indexByID = Dictionary(items.enumerated().map { ($0.element.id, $0.offset) },
-                               uniquingKeysWith: { first, _ in first })
+        _indexByID = State(initialValue: Self.index(items))
         _currentID = State(initialValue: start.id)
+    }
+
+    private static func index(_ items: [Item]) -> [Item.ID: Int] {
+        Dictionary(items.enumerated().map { ($0.element.id, $0.offset) },
+                   uniquingKeysWith: { first, _ in first })
     }
 
     private var current: Item? {
@@ -104,7 +116,12 @@ struct ViewerView: View {
         }
         .task(id: currentID) { await readMarks() }
         // An undo while the photo is open must move the heart back too.
-        .onChange(of: undoer.revision) { _, _ in Task { await readMarks() } }
+        .onChange(of: undoer.revision) { _, _ in
+            Task {
+                await readMarks()
+                await bringBackUndone()
+            }
+        }
         // The app follows the system now, but a photo belongs on black whatever the room's
         // light — Photos does the same. Pinned here rather than at the app's root, where it
         // was making the whole gallery a home cinema at noon.
@@ -129,6 +146,40 @@ struct ViewerView: View {
                 try? await IndexStore.shared.setFavourite([current], !next)
             }
         }
+    }
+
+    /// Sets the photo aside — or, opened from the pile, puts it back — then moves on.
+    private func heavyAction() {
+        guard let current, let index = indexByID[current.id] else { return }
+        Task {
+            if pile {
+                let halves = [current] + (companions[current.id].map { [$0] } ?? [])
+                await PileActions.putBack(halves, counted: 1, undoer: undoer)
+            } else {
+                guard await PileActions.setAside([current], undoer: undoer) else { return }
+            }
+            removed.append((current, index))
+            items.remove(at: index)
+            indexByID = Self.index(items)
+            guard !items.isEmpty else {
+                dismiss()
+                return
+            }
+            currentID = items[min(index, items.count - 1)].id
+        }
+    }
+
+    /// An undo restores the pile; the pager follows so the photo is there again on return.
+    private func bringBackUndone() async {
+        guard !removed.isEmpty else { return }
+        let keys = (try? await IndexStore.shared.discardKeys()) ?? []
+        let back = removed.filter { keys.contains(DiscardKey($0.item)) == pile }
+        guard !back.isEmpty else { return }
+        removed.removeAll { entry in back.contains { $0.item.id == entry.item.id } }
+        for entry in back.reversed() {
+            items.insert(entry.item, at: min(entry.index, items.count))
+        }
+        indexByID = Self.index(items)
     }
 
     private func createCollection(named name: String) {
@@ -223,9 +274,10 @@ struct ViewerView: View {
     /// order the features were built in — which put the heart, the most frequent action and
     /// the only one with a haptic, at the hardest reach for a thumb.
     ///
-    /// Weight falls from left to right. Slot one moves bytes off the NAS: slow, deliberate,
-    /// leaves the app, so it sits where the eye starts and the thumb arrives last. Slots two
-    /// to four all write to Keo's own index — note, collection, favourite — and rise in
+    /// Weight falls from left to right. Slot one sets the file aside in the "À supprimer"
+    /// pile, the heaviest gesture. Slot two moves bytes off the NAS: slow, deliberate, leaves
+    /// the app, so it sits where the eye starts and the thumb arrives late. Slots three to
+    /// five all write to Keo's own index — note, collection, favourite — and rise in
     /// frequency towards the thumb. Live is in none of those families: it changes what is on
     /// screen, not what is recorded, so it is not in the group at all.
     ///
@@ -297,6 +349,14 @@ struct ViewerView: View {
 
     private var cluster: some View {
         HStack(spacing: 0) {
+            // The heaviest gesture where the eye starts and the thumb arrives last, the
+            // opposite end from the heart. Only sets aside on this device: nothing reaches
+            // the NAS, which is why it asks for no confirmation and the banner can undo it.
+            Button { heavyAction() } label: {
+                ActionGlyph(pile ? "arrow.uturn.backward" : "trash")
+            }
+            .accessibilityLabel(pile ? "Remettre" : "Supprimer")
+
             Menu {
                 if let current {
                     Button("Partager", systemImage: "square.and.arrow.up") {

@@ -166,6 +166,19 @@ actor IndexStore {
       PRIMARY KEY (path, size)
     ) WITHOUT ROWID;
 
+    -- The "À supprimer" pile. Keyed like a favourite, and for the same reason: it must follow
+    -- a file that moves and outlive a sweep. Local to this device on purpose: it is never
+    -- journalled to iCloud, so one person's marks never show up on another's phone. A new
+    -- table rather than a column on `file`, so there is no default value that could claim
+    -- the whole library was set aside.
+    CREATE TABLE IF NOT EXISTS discard (
+      path  TEXT    NOT NULL,
+      name  TEXT    NOT NULL,
+      size  INTEGER NOT NULL,
+      added REAL    NOT NULL,
+      PRIMARY KEY (path, size)
+    ) WITHOUT ROWID;
+
     CREATE TABLE IF NOT EXISTS shortcut (
       path  TEXT PRIMARY KEY,
       name  TEXT NOT NULL,
@@ -957,6 +970,163 @@ actor IndexStore {
     func favourites() throws -> [Item] {
         try open()
         return try collect("SELECT path, name, size FROM favourite ORDER BY added DESC")
+    }
+
+    // MARK: The "À supprimer" pile
+
+    /// Sets files aside, and returns exactly what was added — the undo removes that and
+    /// nothing else, so a file already in the pile stays there.
+    ///
+    /// A still takes its Live video along only under `DiscardPile.companion`, judged on
+    /// what the index knows of the folder, never on the item handed in: a fresh listing
+    /// carries no identifier, and a folder the index never read gives no evidence at all.
+    @discardableResult
+    func discard(_ items: [Item]) throws -> [Item] {
+        try open()
+        let chosen = DiscardPile.eligible(items)
+        guard !chosen.isEmpty else { return [] }
+        var added: [Item] = []
+        try exec("BEGIN IMMEDIATE")
+        do {
+            var insert: OpaquePointer?
+            defer { sqlite3_finalize(insert) }
+            try prepare("INSERT OR IGNORE INTO discard (path, name, size, added) "
+                      + "VALUES (?, ?, ?, ?)", into: &insert)
+            let now = Date().timeIntervalSince1970
+            func put(_ item: Item) throws {
+                sqlite3_reset(insert)
+                bind(insert, 1, item.path)
+                bind(insert, 2, item.name)
+                sqlite3_bind_int64(insert, 3, item.size)
+                sqlite3_bind_double(insert, 4, now)
+                guard sqlite3_step(insert) == SQLITE_DONE else { throw Failure.write(message) }
+                if sqlite3_changes(db) > 0 { added.append(item) }
+            }
+            for item in chosen { try put(item) }
+
+            var asked: Set<String> = []
+            for still in chosen where still.kind == .image {
+                let folder = (still.path as NSString).deletingLastPathComponent
+                guard asked.insert(folder + "|" + LivePhotos.key(still.name)).inserted else {
+                    continue
+                }
+                let siblings = try namesakes(of: still, in: folder)
+                guard !siblings.isEmpty else { continue }
+                let leaving = try pileKeys(among: siblings)
+                if let video = DiscardPile.companion(among: siblings, leaving: leaving) {
+                    try put(video)
+                }
+            }
+            try bumpDiscardRevision()
+            try exec("COMMIT")
+        } catch {
+            try? exec("ROLLBACK")
+            throw error
+        }
+        return added
+    }
+
+    /// Puts files back where every screen can see them. Nothing to undo on the NAS: the
+    /// pile never left the device.
+    func restore(_ items: [Item]) throws {
+        try open()
+        guard !items.isEmpty else { return }
+        try exec("BEGIN IMMEDIATE")
+        do {
+            var statement: OpaquePointer?
+            defer { sqlite3_finalize(statement) }
+            try prepare("DELETE FROM discard WHERE path = ? AND size = ?", into: &statement)
+            for item in items {
+                sqlite3_reset(statement)
+                bind(statement, 1, item.path)
+                sqlite3_bind_int64(statement, 2, item.size)
+                guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.write(message) }
+            }
+            try bumpDiscardRevision()
+            try exec("COMMIT")
+        } catch {
+            try? exec("ROLLBACK")
+            throw error
+        }
+    }
+
+    /// The whole pile, newest first, with the capture dates the index knows — so its grid
+    /// sorts and groups like any other.
+    func discards() throws -> [Item] {
+        try open()
+        return try collect("SELECT path, name, size FROM discard ORDER BY added DESC")
+    }
+
+    /// One query for a whole listing, so a grid can hide the pile without asking per cell.
+    func discardKeys() throws -> Set<DiscardKey> {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("SELECT path, size FROM discard", into: &statement)
+        var keys: Set<DiscardKey> = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let raw = sqlite3_column_text(statement, 0) else { continue }
+            keys.insert(DiscardKey(path: String(cString: raw), size: sqlite3_column_int64(statement, 1)))
+        }
+        return keys
+    }
+
+    /// What the home card says: how many files, and what they weigh on the NAS.
+    func discardTotals() throws -> (count: Int, bytes: Int64) {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("SELECT count(*), coalesce(sum(size), 0) FROM discard", into: &statement)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return (0, 0) }
+        return (Int(sqlite3_column_int64(statement, 0)), sqlite3_column_int64(statement, 1))
+    }
+
+    /// Moves on every change to the pile. The widget folds it into its render signature,
+    /// otherwise a photo set aside would stay on the Home Screen for up to an hour.
+    func discardRevision() throws -> Int64 {
+        try open()
+        return try value(forKey: "discardRevision") ?? 0
+    }
+
+    private func bumpDiscardRevision() throws {
+        try setValue((try value(forKey: "discardRevision") ?? 0) + 1, forKey: "discardRevision")
+    }
+
+    /// Every file of the folder sharing this still's stem, as the index knows them.
+    private func namesakes(of still: Item, in folder: String) throws -> [Item] {
+        guard let id = try folderID(folder, create: false) else { return [] }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("SELECT name, size, kind, cid FROM file "
+                  + "WHERE folder_id = ? AND stem(name) = stem(?)", into: &statement)
+        sqlite3_bind_int64(statement, 1, id)
+        bind(statement, 2, still.name)
+        var found: [Item] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let raw = sqlite3_column_text(statement, 0) else { continue }
+            let name = String(cString: raw)
+            var item = Item(path: folder + "/" + name, name: name, isDirectory: false,
+                            size: sqlite3_column_int64(statement, 1), modified: nil,
+                            mimeType: Item.Kind(code: Int(sqlite3_column_int64(statement, 2)))?
+                                .mimeHint)
+            if let cid = sqlite3_column_text(statement, 3) { item.contentID = String(cString: cid) }
+            found.append(item)
+        }
+        return found
+    }
+
+    private func pileKeys(among items: [Item]) throws -> Set<DiscardKey> {
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("SELECT 1 FROM discard WHERE path = ? AND size = ?", into: &statement)
+        var keys: Set<DiscardKey> = []
+        for item in items {
+            sqlite3_reset(statement)
+            bind(statement, 1, item.path)
+            sqlite3_bind_int64(statement, 2, item.size)
+            if sqlite3_step(statement) == SQLITE_ROW { keys.insert(DiscardKey(item)) }
+        }
+        return keys
     }
 
     // MARK: Notes
@@ -1949,7 +2119,7 @@ actor IndexStore {
     private func repath(from old: Item, to new: Item) throws {
         try exec("BEGIN IMMEDIATE")
         do {
-            for table in ["favourite", "collection_item"] {
+            for table in ["favourite", "collection_item", "discard"] {
                 var statement: OpaquePointer?
                 defer { sqlite3_finalize(statement) }
                 try prepare("UPDATE OR IGNORE \(table) SET path = ? WHERE path = ? AND size = ?",
@@ -2101,6 +2271,24 @@ actor IndexStore {
     /// personalisation join below and a typo in one of them is a silently empty filter.
     private static let filePath = "d.path || '/' || fi.name"
 
+    /// What every visible view of the index leaves out: a file sitting in the "À supprimer"
+    /// pile. Hidden, never purged — the `file` row stays, so putting it back is instant and
+    /// the walk keeps seeing it as present.
+    ///
+    /// For a query that already joins the folder row. Seeks on the pile's primary key, whose
+    /// leading column is the path.
+    private static func kept(_ file: String = "fi", in folder: String = "d") -> String {
+        "NOT EXISTS (SELECT 1 FROM discard x WHERE x.path = \(folder).path || '/' || \(file).name "
+            + "AND x.size = \(file).size)"
+    }
+
+    /// The same filter for the aggregates that read `file` alone: the path is rebuilt from
+    /// the folder row by its primary key.
+    private static func keptByID(_ file: String = "file") -> String {
+        "NOT EXISTS (SELECT 1 FROM discard x WHERE x.size = \(file).size AND x.path = "
+            + "(SELECT path FROM folder WHERE id = \(file).folder_id) || '/' || \(file).name)"
+    }
+
     /// The six columns `items(from:)` expects, spelled once: every query that returns files
     /// reads them positionally, so a reordered `SELECT` elsewhere would silently swap a size
     /// for a date.
@@ -2150,6 +2338,7 @@ actor IndexStore {
         // The hidden half of a Live Photo is not a result: it has the same name as its still
         // and would double every match.
         conditions.append("fi.live = 0")
+        conditions.append(Self.kept())
         if query.favouritesOnly {
             conditions.append("EXISTS (SELECT 1 FROM favourite f "
                             + "WHERE f.path = \(Self.filePath) AND f.size = fi.size)")
@@ -2224,7 +2413,8 @@ actor IndexStore {
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
         try prepare("SELECT DISTINCT CAST(strftime('%Y', capture, 'unixepoch') AS INTEGER) "
-                  + "FROM file WHERE capture IS NOT NULL AND live = 0 ORDER BY 1 DESC",
+                  + "FROM file WHERE capture IS NOT NULL AND live = 0 AND \(Self.keptByID()) "
+                  + "ORDER BY 1 DESC",
                 into: &statement)
 
         var years: [Int] = []
@@ -2605,7 +2795,7 @@ actor IndexStore {
             -- deja la avant que Keo ne compte, et il n'a rien a faire dans « Derniers ajouts ».
             JOIN arrival ar ON ar.folder_id = fi.folder_id
                            AND ar.name = fi.name AND ar.size = fi.size
-            WHERE (\(scope)) AND fi.live = 0
+            WHERE (\(scope)) AND fi.live = 0 AND \(Self.kept())
             ORDER BY ar.added DESC, d.path, fi.name
             LIMIT ?3
             """, into: &statement)
@@ -2654,7 +2844,7 @@ actor IndexStore {
         try prepare("""
             SELECT d.path, fi.name, fi.size, fi.capture, fi.kind
             FROM file fi JOIN folder d ON d.id = fi.folder_id
-            WHERE (\(scope)) AND fi.live = 0
+            WHERE (\(scope)) AND fi.live = 0 AND \(Self.kept())
               AND fi.kind IN (\(kinds.map { String($0.code) }.joined(separator: ", ")))
             ORDER BY fi.kind, fi.capture DESC, d.path, fi.name
             LIMIT ?3
@@ -2696,7 +2886,7 @@ actor IndexStore {
         // the rows behind the tap cannot disagree.
         coverage.datelessFiles = Int(try scalar(
             "SELECT count(*) FROM file WHERE kind IN (1, 2) AND capture IS NULL "
-          + "AND read = 1 AND live = 0")
+          + "AND read = 1 AND live = 0 AND \(Self.keptByID())")
             ?? 0)
         coverage.fileCount = Int(try scalar("SELECT count(*) FROM file") ?? 0)
         return coverage
@@ -2732,7 +2922,8 @@ actor IndexStore {
         var span: OpaquePointer?
         defer { sqlite3_finalize(span) }
         let spanSQL = "SELECT min(capture), max(capture) FROM file "
-                    + "WHERE folder_id IN (SELECT id FROM folder WHERE " + scope + ")"
+                    + "WHERE folder_id IN (SELECT id FROM folder WHERE " + scope + ") "
+                    + "AND " + Self.keptByID()
         try prepare(spanSQL, into: &span)
 
         var found: [String: FolderStats] = [:]
@@ -2780,6 +2971,7 @@ actor IndexStore {
             SELECT folder.path, file.name, file.size, file.kind
             FROM file JOIN folder ON folder.id = file.folder_id
             WHERE file.kind IN (1, 2) AND file.live = 0
+              AND \(Self.kept("file", in: "folder"))
               AND (folder.path = ?2 OR \(Self.subtree("folder.path", low: 1, high: 3)))
             ORDER BY file.kind, file.capture DESC, folder.path, file.name
             LIMIT ?4
@@ -2845,7 +3037,8 @@ actor IndexStore {
         summary.memories = try memories(today, limit: Self.cardLimit)
         summary.years = try years()
         if let first = try scalar("SELECT CAST(min(capture) AS INTEGER) FROM file "
-                                + "WHERE kind IN (1, 2) AND capture IS NOT NULL AND live = 0") {
+                                + "WHERE kind IN (1, 2) AND capture IS NOT NULL AND live = 0 "
+                                + "AND \(Self.keptByID())") {
             summary.firstCapture = Date(timeIntervalSince1970: Double(first))
         }
         summary.knownFolders = Int(try scalar("SELECT count(*) FROM folder") ?? 0)
@@ -2871,7 +3064,8 @@ actor IndexStore {
         stats.years = try years()
         (stats.datelessRead, stats.datelessUnread) = try datelessSplit()
         if let first = try scalar("SELECT CAST(min(capture) AS INTEGER) FROM file "
-                                + "WHERE kind IN (1, 2) AND capture IS NOT NULL") {
+                                + "WHERE kind IN (1, 2) AND capture IS NOT NULL "
+                                + "AND \(Self.keptByID())") {
             stats.firstCapture = Date(timeIntervalSince1970: Double(first))
         }
         stats.gap = Statistics.longestGap(try captureMonths())
@@ -2897,6 +3091,7 @@ actor IndexStore {
             SELECT CAST(strftime('%Y', capture, 'unixepoch', 'localtime') AS INTEGER) AS annee,
                    sum(kind = 1), sum(kind = 2)
             FROM file WHERE kind IN (1, 2) AND capture IS NOT NULL AND live = 0
+              AND \(Self.keptByID())
             GROUP BY annee ORDER BY annee
             """, into: &statement)
 
@@ -2919,7 +3114,8 @@ actor IndexStore {
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
         try prepare("SELECT sum(read = 1), sum(read = 0) FROM file "
-                  + "WHERE kind IN (1, 2) AND capture IS NULL AND live = 0", into: &statement)
+                  + "WHERE kind IN (1, 2) AND capture IS NULL AND live = 0 "
+                  + "AND \(Self.keptByID())", into: &statement)
         guard sqlite3_step(statement) == SQLITE_ROW else { return (0, 0) }
         return (Int(sqlite3_column_int64(statement, 0)), Int(sqlite3_column_int64(statement, 1)))
     }
@@ -2931,7 +3127,8 @@ actor IndexStore {
         try prepare("""
             SELECT DISTINCT CAST(strftime('%Y', capture, 'unixepoch', 'localtime') AS INTEGER) * 12
                           + CAST(strftime('%m', capture, 'unixepoch', 'localtime') AS INTEGER) - 1
-            FROM file WHERE kind IN (1, 2) AND capture IS NOT NULL AND live = 0 ORDER BY 1
+            FROM file WHERE kind IN (1, 2) AND capture IS NOT NULL AND live = 0
+              AND \(Self.keptByID()) ORDER BY 1
             """, into: &statement)
 
         var months: [Int] = []
@@ -2948,7 +3145,8 @@ actor IndexStore {
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
         try prepare("SELECT kind, count(*), coalesce(sum(size), 0) FROM file "
-                  + "WHERE kind IN (1, 2, 3) GROUP BY kind ORDER BY kind", into: &statement)
+                  + "WHERE kind IN (1, 2, 3) AND \(Self.keptByID()) "
+                  + "GROUP BY kind ORDER BY kind", into: &statement)
 
         var tallies: [KindTally] = []
         while sqlite3_step(statement) == SQLITE_ROW {
@@ -3007,8 +3205,8 @@ actor IndexStore {
         try prepare("""
             SELECT count(*), coalesce(sum(copies - 1), 0),
                    coalesce(sum((copies - 1) * size), 0)
-            FROM (SELECT size, count(*) AS copies FROM file GROUP BY name, size
-                  HAVING copies > 1)
+            FROM (SELECT size, count(*) AS copies FROM file WHERE \(Self.keptByID())
+                  GROUP BY name, size HAVING copies > 1)
             """, into: &statement)
         guard sqlite3_step(statement) == SQLITE_ROW else { return DuplicateTotals() }
         return DuplicateTotals(groups: Int(sqlite3_column_int64(statement, 0)),
@@ -3023,8 +3221,8 @@ actor IndexStore {
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
         try prepare("""
-            SELECT name, size, count(*) AS copies FROM file GROUP BY name, size
-            HAVING copies > 1 ORDER BY (copies - 1) * size DESC, name LIMIT ?1
+            SELECT name, size, count(*) AS copies FROM file WHERE \(Self.keptByID())
+            GROUP BY name, size HAVING copies > 1 ORDER BY (copies - 1) * size DESC, name LIMIT ?1
             """, into: &statement)
         sqlite3_bind_int64(statement, 1, Int64(limit))
 
@@ -3044,7 +3242,8 @@ actor IndexStore {
         try open()
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
-        try prepare(Self.fileColumns + " WHERE fi.name = ?1 AND fi.size = ?2 ORDER BY d.path",
+        try prepare(Self.fileColumns + " WHERE fi.name = ?1 AND fi.size = ?2 AND "
+                  + Self.kept() + " ORDER BY d.path",
                     into: &statement)
         bind(statement, 1, group.name)
         sqlite3_bind_int64(statement, 2, group.size)
@@ -3059,6 +3258,7 @@ actor IndexStore {
         defer { sqlite3_finalize(statement) }
         try prepare(Self.fileColumns + """
              WHERE fi.kind IN (1, 2) AND fi.capture IS NULL AND fi.read = 1 AND fi.live = 0
+               AND \(Self.kept())
              ORDER BY d.path, fi.name LIMIT ?1
             """, into: &statement)
         sqlite3_bind_int64(statement, 1, Int64(limit))
@@ -3070,7 +3270,8 @@ actor IndexStore {
         defer { sqlite3_finalize(statement) }
         // The trailing path and name make the order total: two files of the same size must
         // not swap places between two openings of the screen.
-        try prepare(Self.fileColumns + " ORDER BY fi.size DESC, d.path, fi.name LIMIT ?1",
+        try prepare(Self.fileColumns + " WHERE " + Self.kept()
+                  + " ORDER BY fi.size DESC, d.path, fi.name LIMIT ?1",
                     into: &statement)
         sqlite3_bind_int64(statement, 1, Int64(limit))
         return items(from: statement)
@@ -3082,6 +3283,7 @@ actor IndexStore {
         try prepare("""
             SELECT date(capture, 'unixepoch', 'localtime') AS jour, count(*) FROM file
             WHERE kind IN (1, 2) AND capture IS NOT NULL AND live = 0
+              AND \(Self.keptByID())
             GROUP BY jour ORDER BY 2 DESC, jour DESC LIMIT ?1
             """, into: &statement)
         sqlite3_bind_int64(statement, 1, Int64(limit))
@@ -3156,6 +3358,7 @@ actor IndexStore {
     /// start of today.
     private static let memoryFilter = """
         fi.kind IN (1, 2) AND fi.capture IS NOT NULL AND fi.live = 0
+          AND \(kept())
           AND fi.capture < ?2
           AND strftime('%m-%d', fi.capture, 'unixepoch', 'localtime') = ?1
         """

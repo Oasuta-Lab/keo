@@ -5,6 +5,8 @@ import Foundation
 enum BrowserSource: Hashable, Identifiable {
     case folder(path: String, title: String)
     case favourites
+    /// The "À supprimer" pile: the one grid that shows what every other grid hides.
+    case discards
     case collection(id: Int64, name: String)
     /// Already-resolved items, handed over rather than fetched — search results.
     case results(title: String, items: [Item])
@@ -13,6 +15,7 @@ enum BrowserSource: Hashable, Identifiable {
         switch self {
         case .folder(let path, _): return "folder:\(path)"
         case .favourites: return "favourites"
+        case .discards: return "discards"
         case .collection(let id, _): return "collection:\(id)"
         // Must change with the items, or the grid keeps the previous search.
         case .results(_, let items): return "results:\(items.hashValue)"
@@ -23,6 +26,7 @@ enum BrowserSource: Hashable, Identifiable {
         switch self {
         case .folder(_, let title): return title
         case .favourites: return "Favoris"
+        case .discards: return "À supprimer"
         case .collection(_, let name): return name
         case .results(let title, _): return title
         }
