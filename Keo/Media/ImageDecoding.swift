@@ -88,10 +88,8 @@ enum ImageDecoding {
         return formatter
     }()
 
-    /// JPEG has no alpha: a transparent PNG round-tripped through it comes back pure white,
-    /// which is what those blank grid cells were.
     static func cacheData(for image: UIImage) -> Data? {
-        image.hasAlpha ? image.pngData() : image.jpegData(compressionQuality: 0.8)
+        image.cgImage.flatMap(CacheEncoding.encode)
     }
 
     static func downsample(_ data: Data, maxPixel: CGFloat) -> UIImage? {
@@ -134,11 +132,6 @@ enum ImageDecoding {
 }
 
 extension UIImage {
-    var hasAlpha: Bool {
-        guard let info = cgImage?.alphaInfo else { return false }
-        return info != .none && info != .noneSkipFirst && info != .noneSkipLast
-    }
-
     /// Decoded footprint, used as the memory cache's cost so the budget is in bytes rather
     /// than in a count that says nothing about actual pressure.
     var decodedByteCost: Int {

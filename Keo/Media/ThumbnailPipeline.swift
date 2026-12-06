@@ -28,6 +28,7 @@ actor ThumbnailPipeline {
     private var windowSize = gridSize
 
     private var trimmed = false
+    private static let opaquePNGsReencoded = "opaquePNGsReencoded"
 
     // ponytail: full download capped at 40 MB — a RAW with no embedded preview stays a placeholder.
     private let fullDownloadLimit: Int64 = 40 << 20
@@ -169,7 +170,14 @@ actor ThumbnailPipeline {
         guard !trimmed else { return }
         trimmed = true
         let disk = self.disk
-        Task.detached(priority: .background) { disk.trim() }
+        Task.detached(priority: .background) {
+            // Once is enough: since the format is chosen from pixels, no opaque PNG is written.
+            if !UserDefaults.standard.bool(forKey: Self.opaquePNGsReencoded) {
+                CacheEncoding.reencodeOpaquePNGs(in: disk.directory)
+                UserDefaults.standard.set(true, forKey: Self.opaquePNGsReencoded)
+            }
+            disk.trim()
+        }
     }
 }
 
