@@ -135,12 +135,12 @@ struct TrashPlan: Sendable, Equatable {
     /// A file replaced or removed since is left out and named, never moved on trust.
     static func stillThere(_ files: [Item], in listing: [ListedFile])
         -> (kept: [(item: Item, listed: ListedFile)], changed: [Item]) {
-        var byKey: [String: ListedFile] = [:]
-        for file in listing { byKey[file.name + "|\(file.size)"] = file }
+        var byKey: [Identity: ListedFile] = [:]
+        for file in listing { byKey[Identity(file.name, file.size)] = file }
         var kept: [(item: Item, listed: ListedFile)] = []
         var changed: [Item] = []
         for item in files {
-            if let listed = byKey[item.name + "|\(item.size)"] {
+            if let listed = byKey[Identity(item.name, item.size)] {
                 kept.append((item, listed))
             } else {
                 changed.append(item)
@@ -159,11 +159,11 @@ struct TrashPlan: Sendable, Equatable {
     ///   box no longer shows it there, and the count says so apart.
     static func verdict(for files: [Item], source: [ListedFile],
                         destination: [ListedFile]) -> Verdict {
-        let here = Set(source.map { $0.name + "|\($0.size)" })
-        let there = Set(destination.map { $0.name + "|\($0.size)" })
+        let here = Set(source.map { Identity($0.name, $0.size) })
+        let there = Set(destination.map { Identity($0.name, $0.size) })
         var verdict = Verdict()
         for item in files {
-            let key = item.name + "|\(item.size)"
+            let key = Identity(item.name, item.size)
             if here.contains(key) {
                 verdict.stayed.append(item)
             } else if there.contains(key) {
@@ -173,6 +173,19 @@ struct TrashPlan: Sendable, Equatable {
             }
         }
         return verdict
+    }
+
+    /// A name as the box stores it, byte for byte. Swift's `String` equality is canonical:
+    /// a composed and a decomposed « é.jpg » compare equal, yet they are two files on the box,
+    /// and matching them would move the one the owner did not choose.
+    private struct Identity: Hashable {
+        let bytes: [UInt8]
+        let size: Int64
+
+        init(_ name: String, _ size: Int64) {
+            self.bytes = Array(name.utf8)
+            self.size = size
+        }
     }
 
     struct Verdict: Sendable, Equatable {

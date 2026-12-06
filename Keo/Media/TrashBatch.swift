@@ -27,8 +27,11 @@ actor TrashBatch {
         var stopped: String?
 
         var summary: String {
-            TrashPlan.outcome(moved: moved.count, stayed: stayed.count + changed.count,
-                              vanished: vanished.count)
+            if moved.isEmpty, stayed.isEmpty, vanished.isEmpty, changed.isEmpty, unsettled > 0 {
+                return "Lot à vérifier au prochain lancement"
+            }
+            return TrashPlan.outcome(moved: moved.count, stayed: stayed.count + changed.count,
+                                     vanished: vanished.count)
         }
     }
 
@@ -65,9 +68,10 @@ actor TrashBatch {
                 try await carry(move, batch: plan.batch, client: client, store: store,
                                 into: &outcome, cache: &confirmed, log: log)
             } catch {
-                // Nothing has moved yet: the caller says so. Something has: the batch stops
-                // here and says what made it in, which is the truth the owner needs.
-                guard !outcome.moved.isEmpty else { throw error }
+                // Verified that nothing moved: the caller may say so. Something moved, or a
+                // move may have happened that nobody could check: the batch stops here and
+                // says what it knows, which is the truth the owner needs.
+                guard !outcome.moved.isEmpty || outcome.unsettled > 0 else { throw error }
                 outcome.stopped = error.localizedDescription
                 break
             }
@@ -91,12 +95,14 @@ actor TrashBatch {
                                           destination: move.destination, batch: batch)
 
         var failure: Error?
+        var finished = false
         do {
             let folder = try await confirm(move.destination, client: client,
                                            cache: &confirmed, log: log)
             let started = Date()
             let task = try await client.moveToTrash(fresh.kept.map(\.listed), into: folder)
             let last = await follow(task, client: client)
+            finished = last?.isOver == true
             log("trash mv task=\(task.value) state=\(last?.state ?? "?") "
                 + "error=\(last?.error ?? "-") done=\(last?.filesDone ?? -1) "
                 + "ms=\(Int(Date().timeIntervalSince(started) * 1000))")
@@ -105,8 +111,13 @@ actor TrashBatch {
             log("trash move FAILED source=\(move.source) error=\(error)")
         }
 
-        if let verdict = await look(files, source: move.source,
-                                    destination: move.destination, client: client) {
+        // A move the box has not finished — still queued, running, paused, or a request whose
+        // answer was lost — is not judged: the listings would call "stayed" what the box is
+        // about to move, and the journal that could catch it would be gone. It waits for the
+        // next launch, which asks the box first.
+        let pending = finished ? false : await stillPending(move.destination, client: client)
+        if !pending, let verdict = await look(files, source: move.source,
+                                              destination: move.destination, client: client) {
             try await store.settleTrash(verdict, source: move.source)
             outcome.moved += verdict.moved
             outcome.stayed += verdict.stayed
@@ -115,8 +126,16 @@ actor TrashBatch {
                 + "stayed=\(verdict.stayed.count) vanished=\(verdict.vanished.count)")
         } else {
             outcome.unsettled += 1
+            log("trash unsettled source=\(move.source) pending=\(pending)")
         }
         if let failure { throw failure }
+    }
+
+    /// True when the box still holds a move into this folder, or cannot say: doubt keeps the
+    /// journal open.
+    private func stillPending(_ destination: String, client: FreeboxClient) async -> Bool {
+        guard let unfinished = try? await client.unfinishedTrashMoves() else { return true }
+        return unfinished.contains(destination)
     }
 
     /// Settles what a previous launch wrote in the journal and never closed: two listings per
@@ -131,12 +150,16 @@ actor TrashBatch {
         defer { busy = false }
 
         var outcome = Outcome()
+        guard let unfinished = try? await client.unfinishedTrashMoves() else {
+            log("trash resume postponed: the box did not list its tasks")
+            return nil
+        }
         var groups: [String: [TrashIntent]] = [:]
         for intent in intents { groups[intent.source + "\n" + intent.destination, default: []].append(intent) }
         for key in groups.keys.sorted() {
             guard let group = groups[key], let first = group.first else { continue }
             let files = group.map(\.file)
-            guard let verdict = await look(files, source: first.source,
+            guard !unfinished.contains(first.destination), let verdict = await look(files, source: first.source,
                                            destination: first.destination, client: client) else {
                 outcome.unsettled += 1
                 continue

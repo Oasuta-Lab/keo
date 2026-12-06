@@ -311,6 +311,45 @@ func checkTrash() async throws {
     assert(judged.stayed == [movie], "encore dans la source : resté, même si « skip » a trouvé un homonyme")
     assert(judged.vanished == [gone], "ni ici ni là : introuvable, compté à part")
 
+    // Two names the box keeps apart and Swift's String equality does not: composed and
+    // decomposed « é ». The pile names one; only that one may be moved.
+    let composed = "\u{00E9}t\u{00E9}.jpg"
+    let decomposed = "e\u{0301}te\u{0301}.jpg"
+    assert(composed == decomposed, "le décor : Swift les tient pour égaux")
+    let twins = try await listing(of: photos, [boxEntry(photos + "/" + composed, size: 42),
+                                               boxEntry(photos + "/" + decomposed, size: 42)])
+    assert(twins.count == 2, "la box rend les deux — \(twins.count)")
+    let chosenTwin = file(photos + "/" + decomposed, mime: "image/jpeg", size: 42)
+    let picked = TrashPlan.stillThere([chosenTwin], in: twins)
+    assert(picked.kept.count == 1 && Array(picked.kept[0].listed.name.utf8) == Array(decomposed.utf8),
+           "seul le fichier de la pile, octet pour octet, est retenu")
+    let afterTwin = try await listing(of: photos, [boxEntry(photos + "/" + composed, size: 42)])
+    let twinVerdict = TrashPlan.verdict(for: [chosenTwin], source: afterTwin, destination: [])
+    assert(twinVerdict.stayed.isEmpty && twinVerdict.vanished.count == 1,
+           "l'homonyme resté à la source ne fait pas croire que le fichier choisi est resté")
+
+    // A move the box has not finished must not be judged.
+    FakeBox.state.reset { _, path in
+        guard path == "fs/tasks/" else { return (404, "{}") }
+        return (200, "{\"success\":true,\"result\":["
+                + "{\"id\":1,\"type\":\"mv\",\"state\":\"done\",\"dst\":\"/NAS/Corbeille Keo/a\"},"
+                + "{\"id\":2,\"type\":\"mv\",\"state\":\"queued\",\"dst\":\"/NAS/Corbeille Keo/b\"},"
+                + "{\"id\":3,\"type\":\"mv\",\"state\":\"paused\",\"dst\":\"\(b64("/NAS/Corbeille Keo/c"))\"},"
+                + "{\"id\":4,\"type\":\"cp\",\"state\":\"running\",\"dst\":\"/NAS/Ailleurs\"}]}")
+    }
+    let unfinished = try await door.unfinishedMoves(token: "t")
+    assert(unfinished.contains("/NAS/Corbeille Keo/b") && unfinished.contains("/NAS/Corbeille Keo/c")
+           && !unfinished.contains("/NAS/Corbeille Keo/a") && !unfinished.contains("/NAS/Ailleurs"),
+           "en file, en cours ou en pause : pas encore jugé ; fini ou étranger : ignoré — \(unfinished)")
+    FakeBox.state.reset { _, _ in (200, "{\"success\":true}") }
+    let idle = try await door.unfinishedMoves(token: "t")
+    assert(idle.isEmpty, "une box sans tâche n'en invente pas")
+
+    var doubtful = TrashBatch.Outcome()
+    doubtful.unsettled = 1
+    assert(doubtful.summary == "Lot à vérifier au prochain lancement",
+           "un déplacement non vérifié n'est jamais annoncé « rien déplacé » — \(doubtful.summary)")
+
     // --- The journal, on the real SQLite --------------------------------------------------
     let home = FileManager.default.temporaryDirectory
         .appendingPathComponent("keo-trash-\(ProcessInfo.processInfo.processIdentifier)")

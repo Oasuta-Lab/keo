@@ -181,6 +181,34 @@ struct TrashTransport: Sendable {
                          filesDone: task.nfiles_done, seconds: task.duration)
     }
 
+    /// Destinations of the moves the box has not finished — queued behind another task,
+    /// running, or paused by someone in Freebox OS. A move whose destination is here must not
+    /// be judged yet: the listings would call "stayed" a file the box is about to move.
+    ///
+    /// The box was seen reporting `dst` in clear rather than base64; both are accepted.
+    func unfinishedMoves(token: String) async throws -> Set<String> {
+        struct Entry: Decodable {
+            let type: String
+            let state: String
+            let dst: String?
+        }
+        let url = FreeboxPath.url(base: base, suffix: "fs/tasks/")
+        let tasks: [Entry]
+        do {
+            tasks = try await read.json(url, token: token, as: [Entry].self)
+        } catch is DecodingError {
+            // The box leaves `result` out entirely when it has no task at all.
+            tasks = []
+        }
+        var found: Set<String> = []
+        for task in tasks where task.type == "mv" && task.state != "done" && task.state != "failed" {
+            guard let dst = task.dst else { continue }
+            found.insert(dst)
+            if let decoded = FreeboxPath.decode(dst) { found.insert(decoded) }
+        }
+        return found
+    }
+
     // MARK: Writing — two gestures, and only into the trash
 
     /// Creates `/<volume>/Corbeille Keo`. The name is not a parameter.

@@ -300,6 +300,10 @@ actor FreeboxClient {
         try await authorized { token in try await trash.move(files, into: folder, token: token) }
     }
 
+    func unfinishedTrashMoves() async throws -> Set<String> {
+        try await authorized { token in try await trash.unfinishedMoves(token: token) }
+    }
+
     func trashTask(_ id: TrashTaskID) async throws -> TrashTask {
         try await authorized { token in try await trash.task(id, token: token) }
     }

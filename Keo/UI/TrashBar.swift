@@ -92,7 +92,10 @@ struct TrashBar: View {
                 let outcome = try await TrashBatch.shared.run(plan, client: client,
                                                               log: { trace($0) })
                 undoer.notify(outcome.summary)
-                if let stopped = outcome.stopped {
+                if let stopped = outcome.stopped, outcome.unsettled > 0 {
+                    failure = "Le lot n'a pas pu être vérifié (\(stopped)). Keo regardera au "
+                        + "prochain lancement ce qui est arrivé dans la corbeille."
+                } else if let stopped = outcome.stopped {
                     failure = "Le lot s'est arrêté en route : \(stopped)"
                 } else if outcome.unsettled > 0 {
                     failure = "La Freebox n'a pas pu être relue après le déplacement. "

@@ -1247,12 +1247,19 @@ from the first component of the path: a move across volumes would be a copy then
    `DiscardPile.companion`, re-judged at the last moment in case an identifier was read since.
    A still and its video share a folder, hence a call and a destination.
 2. A fresh listing of the source folder. Only what it shows **with the size the index knows**
-   is moved; a file replaced or gone since is left out and stays in the pile.
+   is moved; a file replaced or gone since is left out and stays in the pile. Names are
+   compared **byte for byte**: Swift's `String` equality holds a composed and a decomposed
+   « é.jpg » equal, the box holds them apart, and matching the wrong one would move a file
+   nobody chose.
 3. The intention, in `trash_intent`, **before** the request: one row per file.
 4. The trash's folders, one level at a time, each believed only once `fs/info` confirms it.
    A `mkdir` that fails because the folder exists is fine; one that succeeds over nothing is
    not.
-5. `fs/mv`, then `fs/tasks/{id}` until `done` or `failed`.
+5. `fs/mv`, then `fs/tasks/{id}` until `done` or `failed`. A move the box has not finished
+   after two minutes (queued behind another task, paused in Freebox OS) or whose answer was
+   lost is **not judged**: if `fs/tasks/` still lists a move into that folder, or cannot be
+   read, the journal stays open. Judging it would call "stayed" a file the box is about to
+   move, and close the only record that could catch it.
 6. Fresh listings of the source and the destination. **The index follows what the box shows,
    never the answer to the request**: gone from the source and present in the trash is moved;
    still in the source is not, whatever the task said; gone from both is « introuvable »,
@@ -1263,8 +1270,9 @@ Nothing in the indexing lifecycle is touched: no sweep, no completion path, only
 and a stamp cleared, which the normal pass already knows how to handle.
 
 **A kill in the middle** leaves rows in `trash_intent`. At the next launch, with the box
-reachable, `TrashBatch.resume` lists the two folders of each interrupted move and settles them
-with the same verdict. It never moves anything again: a file still at its source stays in the
+reachable, `TrashBatch.resume` asks `fs/tasks/` first, leaves alone any move the box has not
+finished, then lists the two folders of each other interrupted move and settles them with the
+same verdict. It never moves anything again: a file still at its source stays in the
 pile. Only intentions older than the current process are considered, so a launch cannot
 settle a batch it is itself running. The journal survives « Tout relire depuis zéro »: it
 describes the NAS, not the index.
@@ -1277,7 +1285,9 @@ once the box has answered a listing within four seconds (away from home the host
 resolves, to an address that never answers). One confirmation for the whole batch: « 42
 fichiers · 1,2 Go iront dans « Corbeille Keo » sur la Freebox. Rien n'est effacé : la corbeille
 se vide à la main… Dont 3 favoris, 2 fichiers avec une note et 31 vidéos de Live Photos. »
-The banner then says « N fichiers dans la corbeille », and what did not go, apart. It has no
+The banner then says « N fichiers dans la corbeille », and what did not go, apart. « Rien n'a
+été déplacé » is said only when that was verified; a move nobody could check is announced as
+« Lot à vérifier au prochain lancement ». It has no
 « Annuler »: putting a batch back is the next step (iteration 3), and the undo stack is
 emptied, since an earlier « Remettre » would otherwise put back into the pile a file that is
 no longer where it was. The pile's revision moves, so the widget redraws and the mornings are
