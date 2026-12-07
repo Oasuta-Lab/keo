@@ -61,6 +61,10 @@ struct BrowserView: View {
     /// The cell the viewer flies back to. It follows the paging, so closing on the
     /// twentieth photo returns to *that* cell and not to the one originally tapped.
     @State private var anchor: Item.ID?
+    /// The cell the grid last scrolled to under the viewer. Scrolling to it again as the
+    /// dismissal starts moved the very cell the zoom was flying to, and the zoom gave up in
+    /// a cut.
+    @State private var followed: Item.ID?
     /// The cell the viewer was opened from, which is by definition on screen.
     @State private var opened: Item.ID?
     @EnvironmentObject private var indexer: Indexer
@@ -193,10 +197,19 @@ struct BrowserView: View {
                 trace("viewer dismissed anchor=\(anchor ?? "nil") opened=\(opened ?? "nil") "
                     + "at=\(anchor.flatMap { mediaIndex[$0] }.map(String.init) ?? "absent") "
                     + "pending=\(pendingDates.count)")
-                guard let anchor, anchor != opened else { return }
+                guard let anchor, anchor != opened, anchor != followed else { return }
                 trace("dismiss scroll to \(anchor) at=\(mediaIndex[anchor].map(String.init) ?? "absent") "
                     + "n=\(contents.media.count)")
-                proxy.scrollTo(anchor, anchor: .center)
+                bringIntoView(anchor, proxy: proxy)
+            }
+            // The grid follows the viewer's pages under the cover, where nobody sees it move.
+            // Waiting for the dismissal was too late: the zoom looks for its cell the moment
+            // it starts, and a cell paged to from off screen did not exist yet, so the photo
+            // shrank towards the middle of the screen instead of flying home.
+            .onChange(of: anchor) { _, now in
+                guard viewing != nil, let now, now != opened else { return }
+                bringIntoView(now, proxy: proxy)
+                followed = now
             }
             .coordinateSpace(name: Self.gridSpace)
             .onPreferenceChange(SectionTopKey.self) { tops in
@@ -271,9 +284,7 @@ struct BrowserView: View {
         .fullScreenCover(item: $duel) { request in
             DuelView(client: client, request: request)
         }
-        .sheet(item: $downloader.share) { payload in
-            ShareSheet(urls: payload.urls)
-        }
+        .background(SharePresenter(payload: gridShare))
         .sheet(item: $annotating) { item in
             NoteEditor(item: item) { body in
                 if body.isEmpty { noted.remove(item.path) } else { noted.insert(item.path) }
@@ -907,8 +918,33 @@ struct BrowserView: View {
         } else {
             anchor = item.id
             opened = item.id
+            followed = nil
             viewing = item
         }
+    }
+
+    /// `scrollTo` a cell only works once its section exists: a lazy stack knows the identity
+    /// of its own children, not of the cells inside a section it never built, and the cell
+    /// alone landed nowhere — the dismissal's scroll had never moved the grid. The section
+    /// first builds it, the cell on the next turn finds it.
+    private func bringIntoView(_ id: Item.ID, proxy: ScrollViewProxy) {
+        guard let index = mediaIndex[id],
+              let section = MediaSection.containing(index, in: sections) else {
+            proxy.scrollTo(id, anchor: .center)
+            return
+        }
+        proxy.scrollTo(section.id, anchor: .top)
+        Task { @MainActor in
+            await Task.yield()
+            proxy.scrollTo(id, anchor: .center)
+        }
+    }
+
+    /// The viewer presents the share sheet itself while it is open; this one, underneath its
+    /// cover, could only fight it for the same payload.
+    private var gridShare: Binding<Downloader.SharePayload?> {
+        Binding(get: { viewing == nil ? downloader.share : nil },
+                set: { downloader.share = $0 })
     }
 
     private func start(_ destination: Downloader.Destination) {

@@ -185,12 +185,55 @@ struct DownloadBar: View {
     }
 }
 
-struct ShareSheet: UIViewControllerRepresentable {
-    let urls: [URL]
+/// The system share sheet, presented by UIKit from where this sits, never as the content of a
+/// SwiftUI `.sheet`.
+///
+/// Wrapped in a `.sheet` over the viewer's full-screen cover, the activity controller made the
+/// cover's content disappear the moment it showed, and the cover came back as a new viewer when
+/// it closed: open on the photo it was first opened on, its page fetching the original again.
+/// The info panel, plain SwiftUI in the same kind of sheet, never did. Presented the way UIKit
+/// expects it, the viewer underneath is left alone.
+///
+/// Clears the payload once the sheet is done, whichever way it was closed: that is what lets
+/// the downloaded copies go.
+struct SharePresenter: UIViewControllerRepresentable {
+    @Binding var payload: Downloader.SharePayload?
 
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: urls, applicationActivities: nil)
+    final class Coordinator {
+        var shown: UUID?
     }
 
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
+
+    func updateUIViewController(_ host: UIViewController, context: Context) {
+        let coordinator = context.coordinator
+        guard let payload else {
+            if coordinator.shown != nil, host.presentedViewController is UIActivityViewController {
+                coordinator.shown = nil
+                host.dismiss(animated: true)
+            }
+            return
+        }
+        guard coordinator.shown != payload.id else { return }
+        coordinator.shown = payload.id
+        let binding = $payload
+        let sheet = UIActivityViewController(activityItems: payload.urls,
+                                             applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, _, _, _ in
+            MainActor.assumeIsolated {
+                guard coordinator.shown == payload.id else { return }
+                coordinator.shown = nil
+                binding.wrappedValue = nil
+            }
+        }
+        sheet.popoverPresentationController?.sourceView = host.view
+        // Not from inside an update pass: UIKit refuses to present from a controller that is
+        // still being laid out.
+        DispatchQueue.main.async {
+            guard coordinator.shown == payload.id, host.presentedViewController == nil else { return }
+            host.present(sheet, animated: true)
+        }
+    }
 }

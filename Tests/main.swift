@@ -558,6 +558,22 @@ assert(undated.last?.year == nil, "pas d'année pour les sans-date")
 
 assert(MediaGrouping.sections(from: [], calendar: utc, locale: fr).isEmpty)
 
+// La section d'une photo, pour ramener la grille sous la visionneuse.
+assert(MediaSection.containing(0, in: acrossMonths)?.id == "2024-08")
+assert(MediaSection.containing(1, in: acrossMonths)?.id == "2024-08",
+       "la dernière photo d'une section est encore à elle")
+assert(MediaSection.containing(2, in: acrossMonths)?.id == "2024-07",
+       "la première photo d'une section ouvre la suivante")
+assert(MediaSection.containing(3, in: acrossMonths)?.id == "2023-12")
+assert(MediaSection.containing(4, in: acrossMonths) == nil, "au-delà du tableau, rien")
+assert(MediaSection.containing(-1, in: acrossMonths) == nil)
+assert(MediaSection.containing(0, in: []) == nil, "sans sections (tri par nom), rien")
+for (index, item) in byDay.flatMap(\.items).enumerated() {
+    let found = MediaSection.containing(index, in: byDay)
+    assert(found?.items.contains(item) == true,
+           "chaque photo retrouve sa section par dichotomie — \(item.name)")
+}
+
 // MARK: - Reprise de l'indexation quand un dossier change
 
 let indexedAt = Date(timeIntervalSince1970: 1_700_000_000)

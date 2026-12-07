@@ -2807,6 +2807,61 @@ The home-made dismiss gesture and the system transition want to drive the same a
 photo is returned to its natural frame before `dismiss()`, otherwise the zoom starts from an
 image already shrunk by the swipe.
 
+### Coming home from far away
+
+The two details above were written as working; measured in the simulator, frame by frame from
+a screen recording, they did not. Opened from a cell and closed on the same photo, the zoom
+flew home. Paged four photos away to a cell off screen, then closed, the photo shrank towards
+the middle of the screen and the grid had not moved: the dismissal's `scrollTo` never
+reached the cell. A lazy stack only knows the identity of its direct children, here the
+sections. A cell inside a section it never built has no position yet, and `scrollTo` on it
+lands nowhere.
+
+`bringIntoView` scrolls to the section first (`MediaSection.containing`, a halving on
+`startIndex`, checked in `Tests/main.swift`), then to the cell once the section exists. The
+grid does it **while the viewer is open**, at every page that leaves the opened cell, under the
+cover where nobody sees it move, so the cell is in place when the zoom looks for it. The
+dismissal no longer scrolls to a cell the grid has already followed: scrolling again as the
+zoom started moved its very destination, and the zoom gave up in a cut. It still scrolls when
+the viewer could not be followed. Neither scroll fires for a photo closed on the cell it was
+opened from: the reason given in « The grid bug on return from full screen » still holds.
+
+Measured after the fix, on the same recording: paged from IMG_0743 to IMG_0728, the last cell
+of the folder, then closed, the grid is on the 3 August section and the photo flies into
+IMG_0728's cell in about 0.3 s.
+
+#### Checking by hand
+
+1. In a folder longer than a screen, open a photo near the top, page twenty photos further,
+   close: the grid comes back on the twentieth, and the photo flies into its cell.
+2. Same with the swipe down, then with ✕.
+3. Open a photo and close it without paging: the zoom returns to the cell, and the grid does
+   not move.
+
+## The share sheet, presented by UIKit
+
+From the viewer, « Partager », then closing the sheet, put the viewer back on the photo it had
+been opened on, and the page fetched its original again. It was already like that before the
+info panel or the Live Photo work, and it was reproduced on `main`.
+
+The traces settled it. When the share sheet appeared, the viewer received `onDisappear`; when
+it closed, the cover rebuilt a new `ViewerView` whose `init` started from the opened photo,
+and its state was gone. The culprit was `UIActivityViewController` set as the content of a
+SwiftUI `.sheet` over a full-screen cover. The info panel, an ordinary SwiftUI sheet in the
+same place, never did it. Neither giving the sheet detents nor removing the grid's own share
+sheet under the cover changed the trace.
+
+`SharePresenter` presents the activity controller the way UIKit expects, from a zero-size
+controller where it sits, and clears the payload in `completionWithItemsHandler`, which is
+also what lets the downloaded copies go. The grid keeps its own presenter, silent while the
+viewer is open: two presenters for the same payload would fight over it.
+
+#### Checking by hand
+
+1. Open a photo, page three photos further, « Partager », close the sheet: still on the third.
+2. Same, but send the photo by AirDrop or Messages: still on the third, and the photo arrived.
+3. In the grid, select two photos, « Partager »: the sheet opens and closes as before.
+
 ## The grid bug on return from full screen
 
 Reported twice: open a photo, stay a while, close, and the grid shows something else, "other

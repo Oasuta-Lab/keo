@@ -15,6 +15,29 @@ struct MediaSection: Identifiable, Sendable, Equatable {
     static func == (a: MediaSection, b: MediaSection) -> Bool {
         a.id == b.id && a.startIndex == b.startIndex && a.items.count == b.items.count
     }
+
+    /// The section holding the item at `index` of the flat media array, by halving.
+    ///
+    /// What lets the grid bring a far cell back: a lazy stack only knows the identity of
+    /// its direct children, the sections, and `scrollTo` a cell inside a section never built
+    /// lands nowhere. Scrolling to the section first builds it.
+    static func containing(_ index: Int, in sections: [MediaSection]) -> MediaSection? {
+        guard index >= 0 else { return nil }
+        var low = 0
+        var high = sections.count - 1
+        while low <= high {
+            let middle = (low + high) / 2
+            let section = sections[middle]
+            if index < section.startIndex {
+                high = middle - 1
+            } else if index >= section.startIndex + section.items.count {
+                low = middle + 1
+            } else {
+                return section
+            }
+        }
+        return nil
+    }
 }
 
 /// How finely the grid is cut in time. Zooming out turns fifteen years of months into
