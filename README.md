@@ -1920,6 +1920,7 @@ day it is asked for.
 8. A new photo taken with location on, synced to the NAS, indexed: it is on the map without
    the reread touching it (`places pass start todo=0` if nothing else is pending).
 9. VoiceOver on a cluster reads « 12 photos, Juillet 2023 ».
+
 ## Videos copied twice
 
 The study counted 182 groups of « same name, same size » across the library, 258 copies for
