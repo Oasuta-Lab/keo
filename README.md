@@ -2821,8 +2821,14 @@ lands nowhere.
 `startIndex`, checked in `Tests/main.swift`), then to the cell once the section exists. The
 grid does it **while the viewer is open**, at every page that leaves the opened cell, under the
 cover where nobody sees it move, so the cell is in place when the zoom looks for it. The
-dismissal does it once more, as before. Neither scroll fires for a photo closed on the cell it
-was opened from: the reason given in « The grid bug on return from full screen » still holds.
+dismissal no longer scrolls to a cell the grid has already followed: scrolling again as the
+zoom started moved its very destination, and the zoom gave up in a cut. It still scrolls when
+the viewer could not be followed. Neither scroll fires for a photo closed on the cell it was
+opened from: the reason given in « The grid bug on return from full screen » still holds.
+
+Measured after the fix, on the same recording: paged from IMG_0743 to IMG_0728, the last cell
+of the folder, then closed, the grid is on the 3 August section and the photo flies into
+IMG_0728's cell in about 0.3 s.
 
 #### Checking by hand
 

@@ -61,6 +61,10 @@ struct BrowserView: View {
     /// The cell the viewer flies back to. It follows the paging, so closing on the
     /// twentieth photo returns to *that* cell and not to the one originally tapped.
     @State private var anchor: Item.ID?
+    /// The cell the grid last scrolled to under the viewer. Scrolling to it again as the
+    /// dismissal starts moved the very cell the zoom was flying to, and the zoom gave up in
+    /// a cut.
+    @State private var followed: Item.ID?
     /// The cell the viewer was opened from, which is by definition on screen.
     @State private var opened: Item.ID?
     @EnvironmentObject private var indexer: Indexer
@@ -193,7 +197,7 @@ struct BrowserView: View {
                 trace("viewer dismissed anchor=\(anchor ?? "nil") opened=\(opened ?? "nil") "
                     + "at=\(anchor.flatMap { mediaIndex[$0] }.map(String.init) ?? "absent") "
                     + "pending=\(pendingDates.count)")
-                guard let anchor, anchor != opened else { return }
+                guard let anchor, anchor != opened, anchor != followed else { return }
                 trace("dismiss scroll to \(anchor) at=\(mediaIndex[anchor].map(String.init) ?? "absent") "
                     + "n=\(contents.media.count)")
                 bringIntoView(anchor, proxy: proxy)
@@ -205,6 +209,7 @@ struct BrowserView: View {
             .onChange(of: anchor) { _, now in
                 guard viewing != nil, let now, now != opened else { return }
                 bringIntoView(now, proxy: proxy)
+                followed = now
             }
             .coordinateSpace(name: Self.gridSpace)
             .onPreferenceChange(SectionTopKey.self) { tops in
@@ -913,6 +918,7 @@ struct BrowserView: View {
         } else {
             anchor = item.id
             opened = item.id
+            followed = nil
             viewing = item
         }
     }
