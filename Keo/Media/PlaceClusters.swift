@@ -59,7 +59,7 @@ enum PlaceClusters {
         }
 
         var clusters: [Cluster] = []
-        for (key, members) in cells {
+        for (key, members) in merged(cells, level: level) {
             let latitude = members.map(\.latitude).reduce(0, +) / Double(members.count)
             let longitude = meanLongitude(members.map(\.longitude))
             // Half a screen of margin each way: a cluster at the edge is already drawn when
@@ -76,6 +76,33 @@ enum PlaceClusters {
         return clusters.sorted { ($0.count, $1.id) < ($1.count, $0.id) }
     }
 
+    /// Two cells side by side can hold photos a few metres apart, one each side of the line,
+    /// and their thumbnails then pile on each other. So a cell whose photos sit within one
+    /// cell's width of a fuller one joins it. The fuller one keeps its key, and cells are
+    /// fixed, so the result still does not move when the map pans. Seen on the simulator: at
+    /// city zoom, four clusters drawn on top of one another.
+    private static func merged(_ cells: [Int64: [PlacedPhoto]], level: Int) -> [(Int64, [PlacedPhoto])] {
+        let width = 1 / Double(1 << level)
+        func centre(_ photos: [PlacedPhoto]) -> (x: Double, y: Double) {
+            let points = photos.map { mercator(latitude: $0.latitude, longitude: $0.longitude) }
+            return (points.map(\.x).reduce(0, +) / Double(points.count),
+                    points.map(\.y).reduce(0, +) / Double(points.count))
+        }
+        let ordered = cells.sorted { ($0.value.count, $1.key) > ($1.value.count, $0.key) }
+        var kept: [(key: Int64, photos: [PlacedPhoto], centre: (x: Double, y: Double))] = []
+        for (key, photos) in ordered {
+            let here = centre(photos)
+            if let index = kept.firstIndex(where: {
+                abs($0.centre.x - here.x) < width && abs($0.centre.y - here.y) < width
+            }) {
+                kept[index].photos += photos
+            } else {
+                kept.append((key, photos, here))
+            }
+        }
+        return kept.map { ($0.key, $0.photos) }
+    }
+
     /// The region that shows every photo, for the first frame. `nil` when there are none.
     static func fitting(_ photos: [PlacedPhoto]) -> Viewport? {
         guard let first = photos.first else { return nil }
@@ -85,9 +112,11 @@ enum PlaceClusters {
             south = min(south, photo.latitude); north = max(north, photo.latitude)
             west = min(west, photo.longitude); east = max(east, photo.longitude)
         }
-        // A fifth of margin, and a floor: a single photo would otherwise zoom to the pavement.
-        let latitudeSpan = min(max((north - south) * 1.2, 0.05), 170)
-        let longitudeSpan = min(max((east - west) * 1.2, 0.05), 360)
+        // A quarter of margin each side, so a thumbnail on the outermost photo is not cut by
+        // the screen edge (seen on the simulator at 1.2), and a floor: a single photo would
+        // otherwise zoom to the pavement.
+        let latitudeSpan = min(max((north - south) * 1.5, 0.05), 170)
+        let longitudeSpan = min(max((east - west) * 1.5, 0.05), 360)
         return Viewport(latitude: (south + north) / 2, longitude: (west + east) / 2,
                         latitudeSpan: latitudeSpan, longitudeSpan: longitudeSpan)
     }

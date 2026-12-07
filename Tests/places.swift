@@ -172,6 +172,13 @@ private func checkPlaceClusters() {
     assert(PlaceClusters.cluster(paris, in: street).count == 2,
            "au niveau de la rue, deux photos à 3 km sont deux points")
 
+    // A cell border at level 7 runs along 2.8125° E: two photos a few metres either side of
+    // it must not be drawn as two thumbnails piled on each other.
+    assert(PlaceClusters.level(longitudeSpan: france.longitudeSpan) == 7, "la vue de France est au niveau 7")
+    let border = [photo("bord-o.jpg", 46.5, 2.8124), photo("bord-e.jpg", 46.5, 2.8126)]
+    assert(PlaceClusters.cluster(border, in: france).map(\.count) == [2],
+           "deux photos de part et d'autre d'une frontière de cellule ne font qu'un regroupement")
+
     var panned = france
     panned.longitude += 0.4
     panned.latitude -= 0.3
