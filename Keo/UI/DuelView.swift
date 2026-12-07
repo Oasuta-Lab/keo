@@ -446,16 +446,15 @@ struct DuelView: View {
 
     /// What « same name, same size » cannot rule out, said where the choice is made.
     private func doubts(_ round: SimilarDuel.Round, star: SimilarDuel.Suggestion?) -> some View {
-        var lines = Copies.doubts(a: round.a, b: round.b,
-                                  lengths: (lengths[round.a.id], lengths[round.b.id]),
-                                  besideStill: library?.besideStill ?? [])
-        if star == nil {
-            lines.append("Aucune des deux n'est dans un dossier de passage : à toi de voir.")
-        }
+        let warnings = Copies.doubts(a: round.a, b: round.b,
+                                     lengths: (lengths[round.a.id], lengths[round.b.id]),
+                                     besideStill: library?.besideStill ?? [])
         return VStack(spacing: 2) {
-            ForEach(lines, id: \.self) { line in
-                Label(line, systemImage: line.hasPrefix("Aucune") ? "info.circle"
-                                                                   : "exclamationmark.triangle")
+            if star == nil {
+                Label(Copies.undecided(a: round.a, b: round.b), systemImage: "info.circle")
+            }
+            ForEach(warnings, id: \.self) { line in
+                Label(line, systemImage: "exclamationmark.triangle")
             }
         }
         .font(.caption)

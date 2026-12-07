@@ -78,6 +78,14 @@ enum Copies {
         }
     }
 
+    /// Said instead of a star, so its absence reads as « the folders say nothing » rather than
+    /// as a forgotten suggestion.
+    static func undecided(a: Item, b: Item) -> String {
+        transitFolder(of: a.path) != nil && transitFolder(of: b.path) != nil
+            ? "Les deux sont dans un dossier de passage : à toi de voir."
+            : "Aucune des deux n'est dans un dossier de passage : à toi de voir."
+    }
+
     /// The order a group is shown in: the copy put away first, so it holds the duel and the
     /// copies passing through come to face it. Then by path, which is stable.
     static func canonicalFirst(_ a: Item, _ b: Item) -> Bool {

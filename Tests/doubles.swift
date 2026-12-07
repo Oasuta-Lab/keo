@@ -70,6 +70,11 @@ func checkDoubles() async throws {
     star = SimilarDuel.suggestion(a: put, b: file("IMG_1000.MOV", in: "/NAS/Vidéos/Best of", at: shot),
                                   prints: [:], protected: [:])
     assert(star == nil, "deux dossiers rangés : pas d'étoile au hasard")
+    assert(Copies.undecided(a: put, b: file("IMG_1000.MOV", in: "/NAS/Vidéos/Best of"))
+               == "Aucune des deux n'est dans un dossier de passage : à toi de voir."
+           && Copies.undecided(a: passing, b: file("IMG_1000.MOV", in: "/NAS/Downloads"))
+               == "Les deux sont dans un dossier de passage : à toi de voir.",
+           "sans étoile, l'écran dit pourquoi, et ne prétend pas qu'aucune n'est de passage quand les deux le sont")
     star = SimilarDuel.suggestion(a: put, b: file("IMG_1000.MOV", in: downloads, size: 7),
                                   prints: [:], protected: [:])
     assert(star == nil, "pas la même taille, pas des copies : le dossier ne départage rien")
