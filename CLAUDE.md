@@ -53,7 +53,7 @@ swiftc -swift-version 6 -D DEBUG \
   Keo/Media/IndexStore.swift Keo/Media/PrefetchWindow.swift Keo/Media/Plural.swift \
   Keo/Media/VideoDate.swift Keo/Media/WalkSummary.swift Keo/Media/LastPass.swift Keo/Media/WidgetManifest.swift Keo/Media/MonthDay.swift Keo/Media/MorningPlan.swift Keo/Media/CacheEncoding.swift Keo/Media/DiscardPile.swift Keo/Media/TrashPlan.swift Keo/Media/TrashBatch.swift Keo/Media/TriageSeries.swift \
   Keo/Media/SimilarGroups.swift Keo/Media/SimilarDuel.swift Keo/Media/SimilarStore.swift \
-  Keo/Media/SimilarLibrary.swift Keo/Media/FeaturePrinter.swift Keo/Sync/SyncModel.swift \
+  Keo/Media/SimilarLibrary.swift Keo/Media/FeaturePrinter.swift Keo/Media/ReadableVeil.swift Keo/Sync/SyncModel.swift \
   Keo/UI/MediaDate.swift Keo/UI/RailLayout.swift Keo/UI/BrowserSource.swift \
   Keo/UI/DeepLink.swift Keo/UI/HumanDate.swift Keo/UI/IndexingLine.swift \
   Keo/UI/Climb.swift Keo/UI/FrontPage.swift Keo/UI/DayPages.swift \
@@ -63,7 +63,7 @@ swiftc -swift-version 6 -D DEBUG \
   Tests/exclusions.swift Tests/prefetch.swift Tests/previews.swift Tests/summary.swift \
   Tests/indexation.swift Tests/breadcrumb.swift Tests/videorange.swift Tests/onthisday.swift \
   Tests/reminders.swift Tests/thumbformat.swift Tests/discards.swift Tests/trash.swift Tests/triage.swift \
-  Tests/similar.swift Tests/duel.swift Tests/une.swift Tests/yearbyyear.swift \
+  Tests/similar.swift Tests/duel.swift Tests/une.swift Tests/yearbyyear.swift Tests/veil.swift \
   -o /tmp/keocheck && /tmp/keocheck
 ```
 

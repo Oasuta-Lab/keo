@@ -246,6 +246,8 @@ checkDeepLinks()
 checkBreadcrumb()
 checkClimb()
 checkFrontPage()
+checkReadableVeil()
+checkYearTurn()
 checkHumanDates()
 checkFilenameDates()
 
