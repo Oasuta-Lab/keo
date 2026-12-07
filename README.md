@@ -1648,7 +1648,8 @@ box stays the pile's own « Déplacer dans la corbeille », with its single conf
 - **Favourites are never proposed**: taken out before the first photo and said (« 3 favoris
   gardés d'office »).
 - **Decisions are written as they are made.** Garder goes into a local `kept` table keyed on
-  **name + size** (a copy elsewhere, or a file moved by hand, was looked at already);
+  **path + size**, like the pile (see « Videos copied twice » for why); the sort still reads
+  it by **name + size**, so a copy elsewhere is not proposed again — it was looked at already.
   Supprimer goes into the pile. Both are left out of the next series and counted as done, so
   there is no stored cursor: a series killed at any point picks up at the first photo not
   decided, and the progress still reads against the whole series. `kept` is a new table (no
@@ -1746,8 +1747,8 @@ to the NAS is still the pile's own button, in the same recap.
   the point of comparing it.
 - **No stored cursor**, as in the sort: a group whose photos are all kept or protected is
   done; a group interrupted halfway comes back without its losers (they are in the pile) and
-  starts again from its first photo. One limit, inherited from `kept` being keyed on name +
-  size: two copies share a key, so once one is kept the copy group reads as settled.
+  starts again from its first photo. `kept` is keyed on the path, so keeping one copy of a
+  file never settles the other (it used to: see « Videos copied twice »).
 - **The star** is a suggestion, never applied: protected first, then the original HEIC over
   its re-exported JPEG, then sharper faces (both must have faces), then the aesthetic score —
   a difference under 0.05 gives no star rather than a random one (the study's median gap within
@@ -1919,6 +1920,88 @@ day it is asked for.
 8. A new photo taken with location on, synced to the NAS, indexed: it is on the map without
    the reread touching it (`places pass start todo=0` if nothing else is pending).
 9. VoiceOver on a cluster reads « 12 photos, Juillet 2023 ».
+
+## Videos copied twice
+
+The study counted 182 groups of « same name, same size » across the library, 258 copies for
+18.2 GB, nearly all of it videos copied twice — a card emptied into « Téléchargements » and
+again into the year's album. The duel of photos already handled copies, but only for stills.
+Videos get **the same duel**, not a second system: the same screen, `SimilarDuel`, the same
+pile and `kept`, the same recap, the same button to Keo's trash.
+
+- **Entry.** « Vidéos en double » in the home « Ranger » group, under « Comparer les photos
+  similaires », with « 182 groupes · jusqu'à 18,2 Go »: the groups still open and what could
+  leave at most (every copy but one). Only while there is a group, like « À supprimer ». A
+  `fullScreenCover` (`DuelRequest.Scope.videoCopies`), no new destination.
+- **Groups** (`Copies.videoGroups`, pure): videos sharing name and size in two folders or
+  more, read from the index outside the pile (`IndexStore.duplicateVideos`). No print, no
+  pass to wait for. **The moving half of a Live Photo is left out**, by
+  `DiscardPile.companion` and nothing else: a `.MOV` that would follow its stills into the
+  pile is never asked about; it follows its still. A video beside a photo of its name without
+  a proven identity is offered, and the screen says it might be a Live half.
+- **Which copy to keep.** The star goes to the copy that looks put away: the other one sits in
+  a folder files pass through — « Téléchargements », « Downloads », « À trier », « Copie de … »,
+  « … copie », imports, exports, backups, messaging apps (`Copies.transitFolders`, matched on
+  any folder of the path, accents and case aside, never on the file name). It says why: « L'autre
+  est dans « Téléchargements » ». Both or neither in such a folder: no star, and the screen says
+  « à toi de voir » rather than guess. The copy put away comes first in its group, so it is A
+  and the copies passing through come to face it. The same rule applies to copies of photos,
+  after protection and the original HEIC.
+- **The doubt is said.** Same name and same size is not a hash (`fs/hash` would be a third
+  route to allow, out of scope). The first screen says it, and under each pair Keo adds what it
+  sees that contradicts it: capture dates more than 2 s apart, lengths more than half a second
+  apart (read from the `moov` by range, at home), a photo of the same name beside one copy.
+- **The screen** is the duel's, with each copy's capture date, weight, length, and two levels
+  of folder (two copies often differ only above the last one). A play glyph on the thumbnail;
+  touching it plays the copy from the box with the system controls, A/B to flip. Away from home
+  the thumbnail stays and the screen says playback needs the box's network.
+
+### `kept` moved from the name to the path
+
+`kept` was keyed on name + size, so that a copy of a photo in another album counted as looked
+at. For copies that is exactly wrong: two copies share the key, so keeping one marked both,
+and the group read as settled before any question — an earlier sort that kept the album's copy
+hid the Téléchargements copy from the duel for good. `kept_file` is now keyed on **path +
+size**, like the pile, and follows a file the index repaths alongside favourites and the pile.
+
+« Trier » keeps its own reading: a photo is done when a row of that **name and size** exists,
+wherever, so a copy in another album is still not proposed again — one look per photo is the
+sort's promise. Only the duel, whose question is precisely « which copy », reads the path.
+The price: a file moved by hand on the NAS without the index seeing it move loses its mark in
+the duel — one more question, never a lost file.
+
+The old rows are carried over at opening (`adoptLegacyKept`): each becomes one row per file
+the index knows under that name and size. When several copies share it, each gets a row —
+the old table cannot say which one was looked at, and re-asking questions already answered is
+worse than leaving those few photo copies as they were (the sort and the duel only ever kept
+stills, so no video is affected). A row that matches no file yet stays in the old table and is
+tried again at the next opening, so an index being rebuilt does not swallow what was sorted.
+
+### Checking the copies by hand
+
+1. Home, « Ranger »: « Vidéos en double · N groupes · jusqu'à X Go » under « Comparer les
+   photos similaires ». With the study's library, about 182 groups and 18 GB.
+2. Tap it: the first screen gives the groups, « N copies en trop », and the line on « même nom
+   et même taille ». « Commencer ».
+3. A copy in « Téléchargements » against one in an album: the album copy is A with the star,
+   « A : L'autre est dans « Téléchargements » ». Each side shows date, weight, length (at home)
+   and two levels of folder.
+4. Touch A: it plays from the box with the system controls; the A/B switch flips to B.
+   « Réduire » comes back. Away from home: the thumbnail and the line about the network.
+5. Garder A: B goes to the pile, the next group comes, « 2 / N ». Garder les deux: the group
+   ends and never comes back.
+6. Kill the app, reopen « Vidéos en double »: the groups decided are gone; the home line has
+   dropped by as many groups.
+7. A group of two videos at different dates, or whose lengths differ: the warning line under
+   the pair.
+8. A Live Photo copied into two folders (HEIC + MOV each time): its `.MOV` never shows up as a
+   video copy.
+9. A photo kept earlier by « Trier » in one album, with a copy elsewhere: « Comparer les photos
+   similaires » now offers the pair (the old build would have skipped it), while « Trier » on
+   the other album still does not propose the copy again.
+10. « Terminer »: the recap speaks of videos; touching one rescues it. « Déplacer dans la
+    corbeille » is the pile's usual confirmation.
+11. VoiceOver: « Vidéo A », its name, date, weight, length and folder, « suggérée » on the star.
 
 ## iCloud sync of personalisation
 

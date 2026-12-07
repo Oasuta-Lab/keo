@@ -270,8 +270,8 @@ extension SimilarDuel {
     /// worst aesthetic score differ by 0.09 at the median (study, §6).
     static let scoreMargin: Float = 0.05
 
-    /// The study's order: what is protected, the original before its re-export, sharper faces,
-    /// then the aesthetic score. A star on screen, never a choice made for the owner.
+    /// The study's order: what is protected, the original before its re-export, the copy put
+    /// away before the one in « Téléchargements », sharper faces, then the aesthetic score. A star on screen, never a choice made for the owner.
     static func suggestion(a: Item, b: Item, prints: [PrintKey: PhotoPrint],
                            protected: [String: String]) -> Suggestion? {
         switch (protected[a.path], protected[b.path]) {
@@ -286,6 +286,7 @@ extension SimilarDuel {
             default: break
             }
         }
+        if let placed = Copies.suggestion(a: a, b: b) { return placed }
         let (pa, pb) = (prints[PrintKey(a)], prints[PrintKey(b)])
         if let fa = pa?.faces, let fb = pb?.faces, abs(fa - fb) >= scoreMargin {
             return Suggestion(side: fa > fb ? .a : .b, reason: "Visages plus nets")

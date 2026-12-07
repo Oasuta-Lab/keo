@@ -1,11 +1,15 @@
+import AVKit
 import SwiftUI
 
-/// What a duel is about: the photos of a grid, or the whole library from the home screen.
+/// What a duel is about: the photos of a grid, the whole library from the home screen, or the
+/// videos copied twice.
 struct DuelRequest: Identifiable {
     enum Scope {
         /// The grid's photos, the pile's hidden ones included; their groups come whole.
         case items([Item])
         case library
+        /// `Copies.videoGroups`: no print to compute, the same duel, pile and `kept`.
+        case videoCopies
     }
 
     let id = UUID()
@@ -72,8 +76,15 @@ struct DuelView: View {
     @State private var pileKeys: Set<DiscardKey> = []
     @State private var pileTotals: (count: Int, bytes: Int64) = (0, 0)
     @State private var failure: String?
+    /// Seconds, read from the box at home: a length that differs is the strongest doubt.
+    @State private var lengths: [Item.ID: Double] = [:]
 
     private static let lookahead = 6
+
+    private var videos: Bool {
+        if case .videoCopies = request.scope { return true }
+        return false
+    }
 
     private var scope: Set<String>? {
         if case .items(let items) = request.scope { return Set(items.map(\.path)) }
@@ -97,7 +108,7 @@ struct DuelView: View {
                                     preamble: duel.preamble(), discarded: duel.discarded,
                                     canUndo: !duel.decisions.isEmpty, busy: busy,
                                     reachable: reachable, pileKeys: pileKeys,
-                                    pileTotals: pileTotals, undo: undo,
+                                    pileTotals: pileTotals, videos: videos, undo: undo,
                                     resume: { showingRecap = false }, rescue: rescue,
                                     close: { dismiss() })
                     } else {
@@ -118,7 +129,7 @@ struct DuelView: View {
                               threshold: $threshold)
             }
         }
-        .alert("Photos similaires", isPresented: Binding(get: { failure != nil },
+        .alert(videos ? "Vidéos en double" : "Photos similaires", isPresented: Binding(get: { failure != nil },
                                                          set: { if !$0 { failure = nil } })) {
             Button("OK") { failure = nil }
         } message: {
@@ -169,7 +180,8 @@ struct DuelView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(request.title).font(.title2.bold())
                     if duel.groups.isEmpty {
-                        Text("Aucune photo à comparer").font(.headline)
+                        Text(videos ? "Aucune vidéo en double" : "Aucune photo à comparer")
+                            .font(.headline)
                     } else {
                         Text(SimilarGroups.summary(groups: duel.groups.count, bytes: bytes))
                             .font(.headline)
@@ -180,9 +192,14 @@ struct DuelView: View {
                     ForEach(notes(duel), id: \.self) { line in
                         Text(line).font(.footnote).foregroundStyle(.secondary)
                     }
-                    Text("Deux photos côte à côte : tu gardes l'une, l'autre ou les deux. L'étoile "
-                       + "est une suggestion, rien n'est choisi pour toi, et ce que tu écartes va "
-                       + "dans la pile « À supprimer ».")
+                    Text(videos
+                         ? "Deux copies côte à côte, avec leur dossier, leur date et leur durée : tu "
+                           + "gardes l'une, l'autre ou les deux. L'étoile va à la copie rangée plutôt "
+                           + "qu'à celle d'un dossier de passage comme « Téléchargements » ; rien "
+                           + "n'est choisi pour toi, et ce que tu écartes va dans la pile « À supprimer »."
+                         : "Deux photos côte à côte : tu gardes l'une, l'autre ou les deux. L'étoile "
+                           + "est une suggestion, rien n'est choisi pour toi, et ce que tu écartes va "
+                           + "dans la pile « À supprimer ».")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -191,13 +208,15 @@ struct DuelView: View {
             }
             VStack(spacing: 10) {
                 #if DEBUG
-                Button {
-                    showingReview = true
-                } label: {
-                    Label("Voir les groupes · seuil " + threshold.formatted(.number.precision(.fractionLength(2))),
-                          systemImage: "slider.horizontal.3")
+                if !videos {
+                    Button {
+                        showingReview = true
+                    } label: {
+                        Label("Voir les groupes · seuil " + threshold.formatted(.number.precision(.fractionLength(2))),
+                              systemImage: "slider.horizontal.3")
+                    }
+                    .frame(minHeight: 44)
                 }
-                .frame(minHeight: 44)
                 #endif
                 if duel.groups.isEmpty {
                     Button("Fermer") { dismiss() }
@@ -233,6 +252,10 @@ struct DuelView: View {
     }
 
     private func breakdown(_ groups: [SimilarGroups.Group]) -> String {
+        if videos {
+            let extra = groups.reduce(0) { $0 + $1.members.count - 1 }
+            return Plural.count(extra, "copie en trop", "copies en trop")
+        }
         let similar = groups.filter { $0.kind == .similar }.count
         let twins = groups.filter { $0.kind == .twins }.count
         let copies = groups.filter { $0.kind == .copies }.count
@@ -246,6 +269,12 @@ struct DuelView: View {
     private func notes(_ duel: SimilarDuel) -> [String] {
         var lines: [String] = []
         if let preamble = duel.preamble() { lines.append(preamble) }
+        if videos {
+            lines.append("Même nom et même taille, ce n'est pas une empreinte : c'est presque "
+                       + "toujours la même vidéo copiée deux fois, mais Keo ne compare pas le "
+                       + "contenu. Touche une vignette pour la lire avant de choisir.")
+            return lines
+        }
         if progress.waiting > 0 {
             lines.append("Hors de la maison : "
                 + Plural.count(progress.waiting, "photo n'a", "photos n'ont")
@@ -287,14 +316,16 @@ struct DuelView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .id(round.a.id + "|" + round.b.id)
+                .task(id: round.a.id + "|" + round.b.id) { await readLengths(round) }
                 if let star {
                     Label((star.side == .a ? "A" : "B") + " : " + star.reason, systemImage: "star.fill")
                         .font(.footnote)
                         .foregroundStyle(.yellow)
                         .padding(.top, 6)
-                        .accessibilityLabel("Suggestion : photo " + (star.side == .a ? "A" : "B")
+                        .accessibilityLabel("Suggestion : " + noun + " " + (star.side == .a ? "A" : "B")
                                             + ", " + star.reason)
                 }
+                if videos { doubts(round, star: star) }
                 bottomBar(duel)
             }
         }
@@ -348,11 +379,11 @@ struct DuelView: View {
             caption(item, protectedBecause: why)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Photo \(letter), " + spoken(item)
+        .accessibilityLabel(noun.capitalized + " \(letter), " + spoken(item)
                             + (why.map { ", " + $0 + ", gardée d'office" } ?? "")
                             + (star?.side == side ? ", suggérée" : ""))
         .accessibilityAddTraits([.isImage, .isButton])
-        .accessibilityHint("Touche pour l'agrandir")
+        .accessibilityHint(videos ? "Touche pour la lire" : "Touche pour l'agrandir")
         .accessibilityAction { enlarged = side }
     }
 
@@ -369,13 +400,25 @@ struct DuelView: View {
     }
 
     /// The capture date to the second — two shots of a burst share their day — the weight,
-    /// and the folder, which is what tells twins apart. Never the modification date.
+    /// and the folder, which is what tells twins apart. Never the modification date. A video
+    /// adds its length, and shows two levels of folder: two copies often differ only above.
     private func caption(_ item: Item, protectedBecause why: String?) -> some View {
         VStack(spacing: 2) {
             Text(item.captureDate.map(Self.moment) ?? "Date inconnue")
-            Text(item.size.formatted(.byteCount(style: .file)))
-            Text(why ?? (SimilarGroups.folder(of: item) as NSString).lastPathComponent)
-                .lineLimit(1)
+            if videos {
+                Text(item.size.formatted(.byteCount(style: .file)) + " · "
+                     + (lengths[item.id].map(Copies.clock) ?? "durée inconnue"))
+                    .monospacedDigit()
+            } else {
+                Text(item.size.formatted(.byteCount(style: .file)))
+            }
+            if let why { Text(why).lineLimit(1) }
+            if videos || why == nil {
+                Text(folderLabel(item))
+                    .lineLimit(videos ? 2 : 1)
+                    .truncationMode(.head)
+                    .multilineTextAlignment(.center)
+            }
         }
         .font(.caption2)
         .foregroundStyle(.secondary)
@@ -386,14 +429,45 @@ struct DuelView: View {
     }
 
     private func spoken(_ item: Item) -> String {
-        [item.name, item.captureDate.map(Self.moment), item.size.formatted(.byteCount(style: .file))]
+        [item.name, item.captureDate.map(Self.moment), item.size.formatted(.byteCount(style: .file)),
+         lengths[item.id].map { "durée " + Copies.clock($0) }, videos ? folderLabel(item) : nil]
             .compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private var noun: String { videos ? "vidéo" : "photo" }
+
+    private func folderLabel(_ item: Item) -> String {
+        let folder = SimilarGroups.folder(of: item) as NSString
+        guard videos else { return folder.lastPathComponent }
+        let parent = (folder.deletingLastPathComponent as NSString).lastPathComponent
+        return parent.isEmpty || parent == "/" ? folder.lastPathComponent
+            : parent + "/" + folder.lastPathComponent
+    }
+
+    /// What « same name, same size » cannot rule out, said where the choice is made.
+    private func doubts(_ round: SimilarDuel.Round, star: SimilarDuel.Suggestion?) -> some View {
+        let warnings = Copies.doubts(a: round.a, b: round.b,
+                                     lengths: (lengths[round.a.id], lengths[round.b.id]),
+                                     besideStill: library?.besideStill ?? [])
+        return VStack(spacing: 2) {
+            if star == nil {
+                Label(Copies.undecided(a: round.a, b: round.b), systemImage: "info.circle")
+            }
+            ForEach(warnings, id: \.self) { line in
+                Label(line, systemImage: "exclamationmark.triangle")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
     }
 
     private func enlargedView(_ round: SimilarDuel.Round, side: SimilarDuel.Side) -> some View {
         VStack(spacing: 6) {
             HStack {
-                Picker("Photo", selection: Binding(get: { side }, set: { enlarged = $0 })) {
+                Picker(noun.capitalized, selection: Binding(get: { side }, set: { enlarged = $0 })) {
                     Text("A").tag(SimilarDuel.Side.a)
                     Text("B").tag(SimilarDuel.Side.b)
                 }
@@ -410,7 +484,13 @@ struct DuelView: View {
             .padding(.horizontal, 12)
             .foregroundStyle(.white)
             let item = side == .a ? round.a : round.b
-            DuelPhoto(item: item, client: client, full: true, reachable: reachable)
+            Group {
+                if item.kind == .video {
+                    DuelVideo(item: item, client: client, reachable: reachable)
+                } else {
+                    DuelPhoto(item: item, client: client, full: true, reachable: reachable)
+                }
+            }
                 .id(item.id)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             caption(item, protectedBecause: library?.protected[item.path])
@@ -474,6 +554,13 @@ struct DuelView: View {
         }
         reachable = await home
         await readPile()
+        if videos {
+            trace("duel start title=\(request.title) videoGroups=\(library?.videoCopies.count ?? 0) "
+                + "home=\(reachable)")
+            regroup()
+            phase = .intro
+            return
+        }
         let photos = library?.photos ?? []
         let wanted: [Item]
         if let scope {
@@ -510,13 +597,26 @@ struct DuelView: View {
         #if DEBUG
         SimilarTuning.threshold = threshold
         #endif
-        duel = library?.duel(threshold: threshold, scope: scope)
+        duel = videos ? library?.videoDuel() : library?.duel(threshold: threshold, scope: scope)
         trace("duel groups=\(duel?.groups.count ?? 0) done=\(duel?.alreadyDone ?? 0) threshold=\(threshold)")
     }
 
     private func readPile() async {
         pileKeys = (try? await IndexStore.shared.discardKeys()) ?? []
         pileTotals = (try? await IndexStore.shared.discardTotals()) ?? (0, 0)
+    }
+
+    /// Read from the `moov` by range, never the whole file; at home only, like playback.
+    private func readLengths(_ round: SimilarDuel.Round) async {
+        guard videos, reachable else { return }
+        for item in [round.a, round.b] where lengths[item.id] == nil {
+            guard let source = try? await client.videoSource(item.path) else { continue }
+            let authenticated = AuthenticatedAsset(source: source)
+            if let time = try? await authenticated.asset.load(.duration), time.isNumeric {
+                lengths[item.id] = time.seconds
+            }
+            withExtendedLifetime(authenticated) {}
+        }
     }
 
     private func prefetch() {
@@ -584,7 +684,7 @@ struct DuelView: View {
                 await readPile()
             } catch {
                 trace("duel rescue FAILED \(error)")
-                failure = "La photo n'a pas pu être repêchée."
+                failure = videos ? "La vidéo n'a pas pu être repêchée." : "La photo n'a pas pu être repêchée."
             }
             busy = false
         }
@@ -613,6 +713,15 @@ private struct DuelPhoto: View {
                         .resizable()
                         .scaledToFit()
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay {
+                            if item.kind == .video {
+                                Image(systemName: "play.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(.white)
+                                    .padding(14)
+                                    .background(.black.opacity(0.5), in: Circle())
+                            }
+                        }
                 }
             } else {
                 ProgressView().tint(.white)
@@ -630,6 +739,52 @@ private struct DuelPhoto: View {
                 image = original
             }
         }
+    }
+}
+
+/// One copy of a video, enlarged: played from the box, with the system's controls — the duel
+/// has no bar of its own to fight with. Away from home there is nothing to stream, and the
+/// screen says so over the thumbnail.
+private struct DuelVideo: View {
+    let item: Item
+    let client: FreeboxClient
+    let reachable: Bool
+
+    @State private var source: AuthenticatedAsset?   // owns the resource loader
+    @State private var player: AVPlayer?
+    @State private var failure: String?
+
+    var body: some View {
+        ZStack {
+            if let player {
+                VideoPlayer(player: player)
+            } else if !reachable {
+                VStack(spacing: 12) {
+                    DuelPhoto(item: item, client: client, full: false, reachable: false)
+                    Text("La lecture se fait à la maison, sur le réseau de la Freebox.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else if let failure {
+                ContentUnavailableView("Lecture impossible", systemImage: "play.slash",
+                                       description: Text(failure))
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .task(id: item.path) {
+            guard reachable, player == nil else { return }
+            do {
+                let authenticated = AuthenticatedAsset(source: try await client.videoSource(item.path))
+                let player = AVPlayer(playerItem: AVPlayerItem(asset: authenticated.asset))
+                source = authenticated
+                self.player = player
+                player.play()
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
+        .onDisappear { player?.pause() }
     }
 }
 
