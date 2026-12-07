@@ -1,7 +1,7 @@
 import Foundation
 
-/// Ce qui quitte le NAS pour un partage ou un enregistrement, et ce qui reste sur l'appareil
-/// ensuite : rien, et jamais plus que les dossiers de téléchargement eux-mêmes.
+/// What leaves the NAS for a share or a save, and what stays on the device afterwards:
+/// nothing, and never more than the download folders themselves.
 func checkExports() throws {
     func file(_ name: String, _ mime: String) -> Item {
         Item(path: "/NAS/Photos/\(name)", name: name, isDirectory: false, size: 3_000,
@@ -15,7 +15,7 @@ func checkExports() throws {
                       modified: nil, mimeType: nil)
     let companions = [still.id: clip]
 
-    // --- le plan ----------------------------------------------------------------------
+    // --- the plan -------------------------------------------------------------------
     let photos = ExportPlan([still, plain, movie], companions: companions, toPhotos: true)
     assert(photos.entries.map(\.item) == [still, plain, movie], "l'ordre choisi est gardé")
     assert(photos.entries[0].pairedVideo == clip,
@@ -39,7 +39,7 @@ func checkExports() throws {
     let onVideo = ExportPlan([movie], companions: [movie.id: clip], toPhotos: true)
     assert(onVideo.entries[0].pairedVideo == nil, "une vidéo n'a pas de vidéo appariée")
 
-    // --- le nettoyage, sur un vrai disque ---------------------------------------------
+    // --- the clean-up, on a real disk ----------------------------------------------
     let manager = FileManager.default
     let root = manager.temporaryDirectory.appendingPathComponent("keo-exports-\(UUID())")
     try manager.createDirectory(at: root, withIntermediateDirectories: true)
