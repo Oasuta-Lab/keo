@@ -79,7 +79,7 @@ struct TriageView: View {
             if series.decisions.isEmpty, let preamble = series.preamble() {
                 Text(preamble)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
                     .padding(.bottom, 6)
@@ -108,10 +108,12 @@ struct TriageView: View {
             .accessibilityLabel("Fermer")
             Spacer()
             VStack(spacing: 2) {
-                Text(series.title).font(.headline).lineLimit(1)
+                // Two lines rather than one: at AX3 « Toutes les photos » came out as
+                // « Toutes le… » between the close button and « Terminer ».
+                Text(series.title).font(.headline).lineLimit(2).multilineTextAlignment(.center)
                 Text(series.progressLabel())
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
             Spacer()
             Button("Terminer") { showingRecap = true }
@@ -128,7 +130,7 @@ struct TriageView: View {
         let day = item.captureDate.map { HumanDate.story($0) } ?? "Date de prise de vue inconnue"
         return Text(day + " · " + item.size.formatted(.byteCount(style: .file)))
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.muted)
             .padding(.vertical, 8)
     }
 
@@ -205,9 +207,11 @@ struct TriageView: View {
                       systemImage: "checkmark.circle")
             } description: {
                 Text(series.preamble() ?? "Ce qui est gardé ou mis de côté n'est plus proposé.")
+                    .foregroundStyle(Theme.muted)
             }
             Button("Fermer") { dismiss() }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(Color("OnAccent"))
         }
         .foregroundStyle(.white)
     }
@@ -365,7 +369,7 @@ struct TriageRecap: View {
                         .font(.title2.bold())
                     Text(line).font(.headline)
                     if let preamble {
-                        Text(preamble).font(.footnote).foregroundStyle(.secondary)
+                        Text(preamble).font(.footnote).foregroundStyle(Theme.muted)
                     }
                     if !rescuable.isEmpty {
                         Text(videos
@@ -374,7 +378,7 @@ struct TriageRecap: View {
                              : "Touche une photo pour la repêcher : elle sort de la pile et "
                                + "ne sera plus proposée.")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 2)],
                                   spacing: 2) {
                             ForEach(rescuable) { item in
@@ -390,7 +394,7 @@ struct TriageRecap: View {
                         Text(videos ? "Les vidéos écartées ne sont plus dans la pile."
                                     : "Les photos écartées ne sont plus dans la pile.")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                     }
                     HStack(spacing: 12) {
                         if canUndo {
@@ -402,6 +406,7 @@ struct TriageRecap: View {
                         if !finished {
                             Button("Reprendre le tri") { resume() }
                                 .buttonStyle(.borderedProminent)
+                                .foregroundStyle(Color("OnAccent"))
                         }
                     }
                     .padding(.top, 4)
@@ -419,7 +424,7 @@ struct TriageRecap: View {
                            + DiscardPile.summary(count: pileTotals.count, bytes: pileTotals.bytes)
                            + " en tout, et part en un seul lot.")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 16)
                     }
@@ -429,7 +434,7 @@ struct TriageRecap: View {
                         Text("Rien ne bouge sur le NAS : les photos restent dans la pile "
                            + "« À supprimer » jusqu'au retour à la maison.")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 16)
                     }
@@ -536,7 +541,9 @@ struct VerticalGlyphLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(spacing: 4) {
             configuration.icon.font(.title2)
-            configuration.title.font(.caption.weight(.semibold))
+            // Never broken inside a word: « Suppri-mer » at AX3. Three of these share the
+            // width, and each fits whole even at the largest size.
+            configuration.title.font(.caption.weight(.semibold)).fixedSize()
         }
         .frame(minWidth: 64, minHeight: 56)
         .contentShape(Rectangle())

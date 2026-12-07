@@ -29,7 +29,7 @@ struct NoteEditor: View {
                         .overlay(alignment: .topLeading) {
                             if body_.isEmpty {
                                 Text("Ce que tu veux retrouver plus tard")
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(Theme.muted)
                                     .padding(.top, 8)
                                     .allowsHitTesting(false)
                             }
@@ -40,6 +40,7 @@ struct NoteEditor: View {
                 } footer: {
                     Text("Cherchable depuis l'onglet Recherche, et synchronisée avec tes autres "
                        + "appareils. Rien n'est écrit sur le NAS.")
+                        .foregroundStyle(Theme.muted)
                 }
             }
             .navigationTitle("Note")

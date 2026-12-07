@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The handful of visual constants the app repeats, named once.
 ///
-/// Everything else stays semantic — `.primary`, `.secondary`, materials, `Font.TextStyle` —
+/// Everything else stays semantic — `.primary`, materials, `Font.TextStyle` —
 /// because those follow the system appearance and Dynamic Type for free. What lives here is
 /// only what the system has no opinion about: how dark a veil over a photo is, how round a
 /// card is, and which colour means "look at this".
@@ -24,20 +24,46 @@ enum Theme {
     /// Three values, because there are three jobs — and a photo app that uses six reads as six
     /// different hands. `veil` dims a whole tile, `chip` backs a small pill, `caption` is the
     /// bottom of the gradient under a caption.
+    ///
+    /// `chip` is the least that keeps white `.caption2` at 4.5:1 over a white sky; at 0.45 it
+    /// gave 3.4:1. `checkKeoColoursRead` reads the value here and redoes the sum.
     enum Scrim {
         static let veil: Double = 0.28
-        static let chip: Double = 0.45
+        static let chip: Double = 0.55
         static let caption: Double = 0.75
+    }
+
+    /// The ground under a caption at the foot of a photo: clear at the top, at full `caption`
+    /// from four tenths down. A plain two-stop gradient left the first line, which starts
+    /// about that far down, at a third of the darkness — 2.2:1 over a white sky. The padding
+    /// above the text is where the fade has room to happen.
+    static var captionGround: LinearGradient {
+        LinearGradient(stops: [.init(color: .clear, location: 0),
+                               .init(color: .black.opacity(Scrim.caption), location: 0.4)],
+                       startPoint: .top, endPoint: .bottom)
     }
 
     /// Something needs attention but nothing is broken: a stale index, a partial count, a disk
     /// nearly full.
     ///
-    /// Keo's tint is a peach of almost exactly this luminance — 1.03:1 between the two, so
-    /// against the brand they are the same shade of nothing. Colour alone cannot carry the
-    /// signal here. Every use must pair it with a symbol — `exclamationmark.triangle`,
-    /// `pause.circle` — so the meaning survives the palette and colour-blind sight alike.
-    static let warning = Color.orange
+    /// Keo's tint is an orange of almost the same luminance, so against the brand they are the
+    /// same shade of nothing. Colour alone cannot carry the signal here. Every use must pair it
+    /// with a symbol — `exclamationmark.triangle`, `pause.circle` — so the meaning survives the
+    /// palette and colour-blind sight alike.
+    ///
+    /// From the catalog rather than `Color.orange`: the system orange is 2.2:1 on a white page,
+    /// and the warning is mostly small text. `checkKeoColoursRead` holds both appearances to
+    /// 4.5:1.
+    static let warning = Color("Warning")
+
+    /// The quiet grey of dates, counts, sizes and explanations — what `.secondary` was for.
+    ///
+    /// The system grey stands at 3.4:1 on a white page, under the 4.5:1 that small text needs,
+    /// and Keo's metadata is nearly all small text. The catalog keeps a darker grey in light, a
+    /// lighter one in dark, and a stronger pair under Increase Contrast, so the setting still
+    /// does what it promises. `.secondary` stays where the text says nothing new: a glyph
+    /// beside words that already say it, a debug screen.
+    static let muted = Color("Muted")
 }
 
 extension Font {

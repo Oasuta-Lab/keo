@@ -32,7 +32,7 @@ struct FolderCard: View {
                 if noted {
                     Image(systemName: "text.quote")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                         .accessibilityLabel("Contient une note")
                 }
                 Spacer(minLength: 0)
@@ -53,13 +53,13 @@ struct FolderCard: View {
                 Text(Undoer.count(count, "élément", "éléments"))
                     .font(.caption2)
                     .fontDesign(.rounded)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
             if let detail {
                 Text(detail)
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(2)
             }
         }
         .frame(width: width, alignment: .topLeading)
