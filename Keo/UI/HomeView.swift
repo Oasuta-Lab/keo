@@ -43,6 +43,9 @@ struct HomeView: View {
     @State private var pile: (count: Int, bytes: Int64) = (0, 0)
     @State private var triage: TriageRequest?
     @State private var duel: DuelRequest?
+    @State private var mapping: PlacesRequest?
+    /// Photos the map can show, or nil until counted.
+    @State private var placed: Int?
     /// « 61 groupes · jusqu'à 1,2 Go », or nil until computed.
     @State private var similar: String?
     /// The *year* on screen, not a page index. Identity and selection used to disagree: the
@@ -166,6 +169,7 @@ struct HomeView: View {
                         pinned
                         tidy
                         latest
+                        places
                         arrived
                     }
                     library
@@ -213,6 +217,10 @@ struct HomeView: View {
         }
         .fullScreenCover(item: $duel) { request in
             DuelView(client: client, request: request)
+        }
+        // A cover, like the sort and the duel: the map is the root of its own stack.
+        .fullScreenCover(item: $mapping, onDismiss: { Task { await countPlaced() } }) { _ in
+            PlacesMapView(client: client)
         }
         // Centred, like the rest of the app's questions — see `CollectionsView`.
         .alert("Se déconnecter de la Freebox ?", isPresented: $signingOut) {
@@ -866,6 +874,39 @@ struct HomeView: View {
         }
     }
 
+    // MARK: Places
+
+    /// Right under « Dernières photos »: another way of looking at the whole library, not a
+    /// tool, so neither in « Ranger » nor among the machinery. A row rather than a sixth tab:
+    /// the tab bar holds five destinations by the owner's choice.
+    @ViewBuilder
+    private var places: some View {
+        if summary?.isEmpty == false {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Lieux").font(.title3.bold())
+                Button { mapping = PlacesRequest() } label: {
+                    LibraryRow(icon: "map", title: "Carte", detail: placesDetail)
+                }
+                .buttonStyle(.plain)
+                .background(.quaternary.opacity(0.4),
+                            in: RoundedRectangle(cornerRadius: Theme.Radius.panel,
+                                                 style: .continuous))
+            }
+        }
+    }
+
+    /// Before the first reread, no photo is known to have a position yet: it says where they
+    /// come from rather than « 0 photo située », which would read as a verdict.
+    private var placesDetail: String {
+        guard let placed else { return "…" }
+        return placed > 0 ? Plural.count(placed, "photo située", "photos situées")
+                          : "Lieux lus à l'ouverture"
+    }
+
+    private func countPlaced() async {
+        placed = try? await IndexStore.shared.placedCount()
+    }
+
     // MARK: Recent arrivals
 
     /// What the NAS has received since last time, all kinds together.
@@ -1159,6 +1200,7 @@ struct HomeView: View {
                                                                limit: Self.shownArrivals + 1)) ?? []
         unseenArrivals = (try? await IndexStore.shared.unseenArrivals()) ?? 0
         if let totals = try? await IndexStore.shared.discardTotals() { pile = totals }
+        await countPlaced()
         disk = try? await IndexStore.shared.capacity()
         // Off the main actor: grouping the whole library is a pure pass over every photo.
         let threshold = SimilarTuning.threshold

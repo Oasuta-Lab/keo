@@ -145,7 +145,11 @@ actor ThumbnailPipeline {
             // Recorded, not waited on: filing the date is a side effect of the thumbnail, and
             // making every cell queue behind whatever the indexing pass is writing to SQLite
             // is a second serialisation on a path that already has one.
-            Task { try? await IndexStore.shared.note(taken, for: item, in: folder) }
+            // The position with it, but only beside a date: without one, this prefix may
+            // simply be too short, and "no position" must stay a verdict, not a guess.
+            var noted = item
+            if taken != nil { noted.place = PhotoPlace.read(prefix: probe) }
+            Task { [noted] in try? await IndexStore.shared.note(taken, for: noted, in: folder) }
             // Only where the probe can hold a real preview. On a truncated PNG ImageIO
             // returns a blank image that looks plausible, and taking it would skip the
             // fallback below — see `PreviewPolicy.trustsProbe`.

@@ -52,6 +52,7 @@ swiftc -swift-version 6 -D DEBUG \
   Keo/Media/LivePhotos.swift Keo/Media/FolderExclusion.swift Keo/Media/FilenameDate.swift \
   Keo/Media/IndexStore.swift Keo/Media/PrefetchWindow.swift Keo/Media/Plural.swift \
   Keo/Media/VideoDate.swift Keo/Media/WalkSummary.swift Keo/Media/LastPass.swift Keo/Media/WidgetManifest.swift Keo/Media/MonthDay.swift Keo/Media/MorningPlan.swift Keo/Media/CacheEncoding.swift Keo/Media/DiscardPile.swift Keo/Media/TrashPlan.swift Keo/Media/TrashBatch.swift Keo/Media/TriageSeries.swift \
+  Keo/Media/PhotoPlace.swift Keo/Media/PlaceClusters.swift \
   Keo/Media/SimilarGroups.swift Keo/Media/SimilarDuel.swift Keo/Media/SimilarStore.swift \
   Keo/Media/SimilarLibrary.swift Keo/Media/FeaturePrinter.swift Keo/Media/ReadableVeil.swift \
   Keo/Media/PhotoDetails.swift Keo/Sync/SyncModel.swift \
@@ -65,7 +66,7 @@ swiftc -swift-version 6 -D DEBUG \
   Tests/indexation.swift Tests/breadcrumb.swift Tests/videorange.swift Tests/onthisday.swift \
   Tests/reminders.swift Tests/thumbformat.swift Tests/discards.swift Tests/trash.swift Tests/triage.swift \
   Tests/similar.swift Tests/duel.swift Tests/une.swift Tests/yearbyyear.swift Tests/veil.swift \
-  Tests/exports.swift Tests/photoinfo.swift \
+  Tests/exports.swift Tests/photoinfo.swift Tests/places.swift \
   -o /tmp/keocheck && /tmp/keocheck
 ```
 

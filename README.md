@@ -214,7 +214,8 @@ on the gradient of the photo itself, the user's own colour, without a line of pa
 extraction), the **pinned folders**, **Ranger** (Trier, Comparer les photos similaires,
 À supprimer), the **latest photos by capture date** (which no NAS gallery does honestly: Plex
 and Jellyfin sort by import date, which on a NAS is the copy date, precisely the lie this
-index exists to correct), the latest arrivals, and the **Bibliothèque** (Library) card.
+index exists to correct), the **map** (« Lieux »), the latest arrivals, and the **Bibliothèque**
+(Library) card.
 
 Everything comes out of the local index: five queries, not the dozen of `statistics`, because
 this screen opens on every launch. The box can stay off all day without Home so much as
@@ -601,7 +602,7 @@ of a folder of 14,600 photos threw away six minutes of work.
 
 ```sql
 folder(id, path UNIQUE, mtime, child_count, media_count, bytes, gen)
-file(folder_id, name, size, capture, read, kind, gen)  PRIMARY KEY (folder_id, name, size)
+file(folder_id, name, size, capture, read, kind, gen, live, cid, added, geo, lat, lon)  PRIMARY KEY (folder_id, name, size)
 INDEX file_by_identity ON file(name, size)
 meta(k, v)
 ```
@@ -1823,6 +1824,101 @@ debug-only launch variable, removed before the commit: the same trace line
 12. VoiceOver: each photo reads « Photo A », its name, date, weight, « suggérée » when it
     carries the star; the buttons read « Garder A », « Garder les deux », « Garder B »,
     « Annuler la dernière décision ».
+
+## The map
+
+« ce serait bien d'avoir une fonctionnalité où on affiche les photos sur une carte si on a les
+infos ». Whether we have them was measured before anything was built.
+
+### Measured on the real index
+
+580 photos drawn at random from the iPhone's `index.sqlite` (250 in Photos Julien, 250 in
+Photos Pauline, 80 elsewhere), their first 128 KB read from the box (GET only), parsed with
+ImageIO at 24 KB and at 128 KB:
+
+| Folder | Photos in the index | With GPS in the sample |
+|---|---|---|
+| Photos Julien | 8,033 | 90% (224 / 250) |
+| Photos Pauline | 10,733 | 82% (204 / 250) |
+| Elsewhere | 194 | 5% (4 / 80) |
+| **Library, weighted** | 18,960 | **≈ 84%** |
+
+By year, every year from 2022 on is above 90% in both folders; Pauline's 2021 (28%) and 2020
+(0 of 2) are the exceptions, and the undated photos carry none (0 of 92). By format: HEIC and
+JPEG 89%, JPG 6% (exports, scans), PNG 0%.
+
+The decisive line is the one about the ladder: **the GPS block was never found on a later rung
+than the date.** The 64 photos whose position only appears at 128 KB all have their date only
+at 128 KB too; no photo had its date at 24 KB and its position at 128 KB. The two live
+in the same EXIF blob. So reading the position costs **no request of its own** — it is read
+from the prefix that found the date.
+
+### Storage
+
+Three nullable columns on `file`, `geo`, `lat`, `lon`, added with no default. `geo` is three
+states, like `cid`: NULL nobody has looked, 0 looked and there is no position, 1 `lat`/`lon`
+hold it. The `kind` trap applies word for word: a `DEFAULT 0` would have stamped every photo
+already indexed "no position", and the reread would never have reached them.
+
+- **New files**: the indexer reads the position on the same prefix as the date
+  (`PhotoPlace.read`), and wherever its ladder stops, its verdict is final.
+- **The thumbnail pipeline** notes a position in passing, but only beside a date; without
+  one its prefix may be too short, and "no position" must stay a verdict.
+- **Writers that did not look** (an adoption by identity, a document) leave the columns as
+  they were: `geo = coalesce(excluded.geo, file.geo)`.
+
+### The reread, for what was already indexed
+
+`PlacePass`, on the model of `SimilarityPass`: apart from indexing on purpose. It starts when
+the map opens at home, carries on once the map is closed, and writes only the three columns,
+by `UPDATE` over rows whose `geo` is still NULL — never an insert, never `read`, `gen` or
+`capture`. Resuming needs no bookkeeping: a row is done the moment its `geo` is no longer NULL,
+so a kill loses at most the 64 photos in flight. It replays the indexer's ladder
+(`PhotoPlace.climb`, 24 KB then 128 KB) with the indexer's own date test, two at a time, half
+the indexer's width, since nobody is waiting for it.
+
+It only targets **dated** photos: in the sample, no undated photo carried a position.
+Rereading the 1,465 undated ones would cost network for nothing measured. About 17,500 photos,
+~33 KB each on average: roughly 580 MB, once.
+
+### The screen
+
+A cover opened from Home's « Lieux » row, right under « Dernières photos »: another way of
+looking at the whole library, not a tool, so neither in « Ranger » nor in the machinery. A
+row and not a sixth tab: the tab bar holds five destinations by the owner's choice.
+
+`PlaceClusters` groups positions on a **fixed grid over the world** (Web Mercator, halved at
+each level, about six cells across the visible width), not a grid laid over the screen: a
+cell does not move when the map pans, so panning never reshuffles a cluster under the finger;
+only the zoom changes them. A cluster is drawn as its newest photo with a count, and a tap
+opens its photos in an ordinary grid (`BrowserSource.results`), which hides the pile like
+every grid; the map's own query hides it too. The cover is the root of its own stack, so it
+declares the grid's destinations once, itself.
+
+No place names: a cluster is titled by **when** (« Juillet 2023 », « 2023 », « 2019 – 2024 »),
+not where. Naming would mean `CLGeocoder`, a request to Apple per place; it is left for the
+day it is asked for.
+
+### Checking the map by hand
+
+1. Fresh install over an existing index, at home: Home shows « Lieux · Carte · Lieux lus à
+   l'ouverture ». Open it: the bottom capsule counts « Lecture des lieux · N sur ~17 500 »,
+   clusters appear and thicken every few seconds.
+2. Close the map mid-read, wait a minute, reopen: the count has moved on without the map —
+   the pass carried on.
+3. Kill the app mid-read, relaunch, reopen the map: the count resumes, it does not restart
+   from zero. `trace.log` shows `places pass start todo=` lower than before.
+4. Pinch out to the whole of France, then zoom into a town: one cluster comes apart into
+   several, then into single photos. Pan without zooming: the clusters stay put.
+5. Tap a cluster: the grid opens titled with its month or years, newest first; a photo opens
+   in the viewer; back returns to the map where it was.
+6. Put a photo of that cluster in « À supprimer », reopen the map: it is gone from the count
+   and from the grid.
+7. Away from home (mobile data, no VPN): the map opens on what is already known, the capsule
+   says « N photos à situer au retour à la maison », and nothing is read.
+8. A new photo taken with location on, synced to the NAS, indexed: it is on the map without
+   the reread touching it (`places pass start todo=0` if nothing else is pending).
+9. VoiceOver on a cluster reads « 12 photos, Juillet 2023 ».
 
 ## iCloud sync of personalisation
 
