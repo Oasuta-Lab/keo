@@ -2626,6 +2626,51 @@ xcrun devicectl device copy from --device <UDID> --domain-type systemCrashLogs \
   --source "Keo-….ips" --destination /tmp/
 ```
 
+### A Live Photo goes to Photos as a Live Photo
+
+« Enregistrer dans Photos » on a Live Photo used to save the still alone: its `.MOV` is
+hidden from the grid, and the export only ever saw what the grid showed. The pair now travels
+together, in a single `PHAssetCreationRequest` with the still as `.photo` and the video as
+`.pairedVideo`, so Photos rebuilds the Live Photo itself. Photos only accepts two halves that
+carry the same Apple identifier. If it refuses the pair, the still is saved alone: a photo
+without its movement is better than no photo at all. That is why the files are copied
+(`shouldMoveFile` off): the second attempt still has its file.
+
+The share sheet does **not** get the pair. No public API shares a Live Photo through
+`UIActivityViewController` (Photos does it with a private bundle), and the two files handed
+separately reach AirDrop or Messages as a photo plus a stray clip. The still alone is what
+every other app sends. `ExportPlan` holds that rule, and `checkExports` checks it.
+
+### The copies leave the phone
+
+`ReadOnlyTransport.file` writes every original into a folder named by a UUID in `tmp/`, so
+the share sheet shows its real name. The viewer's pages already removed theirs. The exports
+did not: every share and every save left a full-size original behind, until iOS purged
+`tmp/` on its own schedule. Now:
+
+- a share's copies go when the sheet goes, whichever way it is closed, since that is when the
+  receiving app has taken them;
+- a save's copies go as soon as Photos has answered, success or failure;
+- at launch, `Downloader` sweeps whatever a crash or a kill left behind, before anything can
+  start downloading.
+
+`TemporaryDownloads` only removes a folder named by a UUID sitting directly in the temporary
+directory. Anything else, even one level deeper, is left alone. None of this concerns the NAS,
+where nothing is written.
+
+#### Checking by hand
+
+1. Open a Live Photo, export menu → « Enregistrer dans Photos ». In Photos it shows the LIVE
+   badge and plays when pressed.
+2. Same on an ordinary photo, then on a video: each is saved as it was.
+3. Export menu → « Partager » on a Live Photo: the sheet shows one photo. AirDrop it to a Mac:
+   one file arrives, the original, with its real name.
+4. Cancel the sheet, then share again and send it to Messages: no error. Pull the app
+   container (`devicectl … appDataContainer`): `tmp/` holds no UUID folder once the sheet
+   is closed.
+5. Select several photos in the grid, among them a Live Photo, then « Enregistrer dans
+   Photos »: the Live Photo comes back Live, the others as they are.
+
 ## The full-screen action bar
 
 Five identical circles, in the order the features had been written. The heart, the most

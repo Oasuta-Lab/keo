@@ -374,7 +374,8 @@ struct ViewerView: View {
                     }
                     if current.isMedia {
                         Button("Enregistrer dans Photos", systemImage: "photo.badge.arrow.down") {
-                            downloader.save([current], from: client, to: .photos)
+                            downloader.save([current], companions: companions, from: client,
+                                            to: .photos)
                         }
                     }
                 }

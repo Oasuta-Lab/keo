@@ -11,23 +11,37 @@ final class Downloader: ObservableObject {
     }
 
     @Published private(set) var job: DownloadJob?
-    @Published var share: SharePayload?
+    /// Cleared by the sheet when it goes away, whichever way it goes: that is when the copies
+    /// have been handed over and can leave the device.
+    @Published var share: SharePayload? {
+        didSet {
+            guard let gone = oldValue, gone.id != share?.id else { return }
+            gone.urls.forEach { TemporaryDownloads.discard($0) }
+        }
+    }
     @Published var error: String?
 
     private var task: Task<Void, Never>?
 
     var isRunning: Bool { job != nil }
 
-    func save(_ items: [Item], from client: FreeboxClient, to destination: Destination) {
-        guard !items.isEmpty, task == nil else { return }
-        task = Task { await run(items, client: client, destination: destination) }
+    init() {
+        TemporaryDownloads.sweep()
+    }
+
+    /// `companions` are the hidden videos of Live Photos, by still: Photos gets the pair back.
+    func save(_ items: [Item], companions: [Item.ID: Item] = [:],
+              from client: FreeboxClient, to destination: Destination) {
+        let plan = ExportPlan(items, companions: companions, toPhotos: destination == .photos)
+        guard !plan.entries.isEmpty, task == nil else { return }
+        task = Task { await run(plan, client: client, destination: destination) }
     }
 
     func cancel() {
         task?.cancel()
     }
 
-    private func run(_ items: [Item], client: FreeboxClient, destination: Destination) async {
+    private func run(_ plan: ExportPlan, client: FreeboxClient, destination: Destination) async {
         defer {
             job = nil
             task = nil
@@ -42,27 +56,49 @@ final class Downloader: ObservableObject {
             }
         }
 
-        job = DownloadJob(total: items.count, completed: 0, currentName: "", currentFraction: 0)
+        job = DownloadJob(total: plan.entries.count, completed: 0, currentName: "",
+                          currentFraction: 0)
         var downloaded: [URL] = []
 
-        for item in items {
+        for entry in plan.entries {
             if Task.isCancelled { break }
+            let item = entry.item
             job?.currentName = item.name
             job?.currentFraction = 0
+            // A Live Photo's two files share one step of the bar, the still first.
+            let stillPortion = entry.pairedVideo == nil ? 1.0 : 0.5
 
+            var fetched: [URL] = []
             do {
                 let file = try await client.download(item.path) { [weak self] fraction in
-                    Task { @MainActor in self?.job?.currentFraction = fraction }
+                    Task { @MainActor in
+                        self?.job?.currentFraction = fraction * stillPortion
+                    }
                 }
+                fetched.append(file)
                 switch destination {
                 case .photos:
-                    try await Self.addToPhotos(file, named: item.name,
+                    var video: URL?
+                    if let paired = entry.pairedVideo {
+                        let clip = try await client.download(paired.path) { [weak self] fraction in
+                            Task { @MainActor in
+                                self?.job?.currentFraction = 0.5 + fraction * 0.5
+                            }
+                        }
+                        fetched.append(clip)
+                        video = clip
+                    }
+                    try await Self.addToPhotos(file, pairedVideo: video, named: item.name,
                                                isVideo: item.kind == .video)
-                case .share: downloaded.append(file)
+                    fetched.forEach { TemporaryDownloads.discard($0) }
+                case .share:
+                    downloaded.append(file)
                 }
             } catch is CancellationError {
+                fetched.forEach { TemporaryDownloads.discard($0) }
                 break
             } catch {
+                fetched.forEach { TemporaryDownloads.discard($0) }
                 self.error = "\(item.name) : \(error.localizedDescription)"
                 break
             }
@@ -72,6 +108,8 @@ final class Downloader: ObservableObject {
 
         if destination == .share, !downloaded.isEmpty, !Task.isCancelled {
             share = SharePayload(urls: downloaded)
+        } else {
+            downloaded.forEach { TemporaryDownloads.discard($0) }
         }
     }
 
@@ -82,14 +120,29 @@ final class Downloader: ObservableObject {
     /// so Swift 6 inserted an isolation check that trapped the moment Photos called it —
     /// `dispatch_assert_queue_fail`, every single save. Nothing crosses in but `Sendable`
     /// values, so there is nothing for the actor to protect here.
-    nonisolated private static func addToPhotos(_ file: URL, named name: String,
+    ///
+    /// Photos copies rather than moves (`shouldMoveFile` off) so a refused pair can be retried
+    /// as the still alone: the two halves are matched on Apple's identifier, and a pair Keo
+    /// matched by name only is refused by Photos. Losing the movement beats losing the photo.
+    nonisolated private static func addToPhotos(_ file: URL, pairedVideo: URL?, named name: String,
                                                 isVideo: Bool) async throws {
-        try await PHPhotoLibrary.shared().performChanges {
-            let request = PHAssetCreationRequest.forAsset()
-            let options = PHAssetResourceCreationOptions()
-            options.shouldMoveFile = true
-            options.originalFilename = name
-            request.addResource(with: isVideo ? .video : .photo, fileURL: file, options: options)
+        func add(withVideo video: URL?) async throws {
+            try await PHPhotoLibrary.shared().performChanges {
+                let request = PHAssetCreationRequest.forAsset()
+                let options = PHAssetResourceCreationOptions()
+                options.originalFilename = name
+                request.addResource(with: isVideo ? .video : .photo, fileURL: file,
+                                    options: options)
+                if let video {
+                    request.addResource(with: .pairedVideo, fileURL: video, options: nil)
+                }
+            }
+        }
+        guard let pairedVideo else { return try await add(withVideo: nil) }
+        do {
+            try await add(withVideo: pairedVideo)
+        } catch {
+            try await add(withVideo: nil)
         }
     }
 }
