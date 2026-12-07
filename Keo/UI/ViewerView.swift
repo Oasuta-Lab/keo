@@ -272,7 +272,7 @@ struct ViewerView: View {
                     if let caption {
                         Text(caption.text)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                     }
                 }
                 .foregroundStyle(.white)
@@ -501,8 +501,13 @@ private struct ActionGlyph: View {
         Image(systemName: name)
             .font(.title3.weight(.medium))
             .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.white))
+            // Five glyphs in fixed 48 pt slots: at AX3 each grew past its slot and they ran
+            // into one another. A bar glyph stops growing, as in the system's own bars, and
+            // a long press shows it large instead.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(width: 48, height: 56)
             .contentShape(Rectangle())
+            .accessibilityShowsLargeContentViewer()
     }
 }
 
@@ -574,7 +579,7 @@ private struct InfoPanel: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(line.label)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                         Text(line.value)
                             .textSelection(.enabled)
                     }
@@ -584,7 +589,7 @@ private struct InfoPanel: View {
                     HStack(spacing: 8) {
                         ProgressView()
                         Text("Lecture des métadonnées…")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                     }
                 }
             }

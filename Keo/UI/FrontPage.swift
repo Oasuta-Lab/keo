@@ -95,6 +95,15 @@ enum FrontPage {
                               title: spoken(folder.title)))
     }
 
+    /// Whether the status bar sits on the photograph, and so has to be drawn light whatever
+    /// the appearance. The page runs up under the bar, and in light mode the system drew the
+    /// clock black on a picture the veil had darkened for white text. Once the photograph has
+    /// scrolled out from under the bar, the page behind it is the plain background again.
+    static func statusBarOnPhoto(_ lead: Lead, photoHeight: Double, statusBar: Double,
+                                 scrolled: Double) -> Bool {
+        lead != .plain && photoHeight > statusBar && scrolled < photoHeight - statusBar
+    }
+
     /// « 12 Raclette chez Aoife » → « Raclette chez Aoife ».
     ///
     /// Two digits and a separator: the number people put in front of a folder so the Finder

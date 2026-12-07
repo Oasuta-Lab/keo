@@ -63,7 +63,7 @@ struct SyncFootnote: View {
             }
         }
         .font(.caption2)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Theme.muted)
         .multilineTextAlignment(.center)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
@@ -80,6 +80,7 @@ struct SyncRecoveryView: View {
         } description: {
             Text("Tes favoris, épingles et collections reviennent d'iCloud. "
                + "Rien n'est perdu.")
+                .foregroundStyle(Theme.muted)
         }
     }
 }

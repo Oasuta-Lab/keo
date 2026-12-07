@@ -163,6 +163,7 @@ struct SearchView: View {
                 Label("Rechercher", systemImage: "magnifyingglass")
             } description: {
                 Text(scope)
+                    .foregroundStyle(Theme.muted)
             } actions: {
                 indexingButton
             }
@@ -171,6 +172,7 @@ struct SearchView: View {
                 Label("Rien trouvé", systemImage: "magnifyingglass")
             } description: {
                 Text(scope)
+                    .foregroundStyle(Theme.muted)
             } actions: {
                 indexingButton
             }

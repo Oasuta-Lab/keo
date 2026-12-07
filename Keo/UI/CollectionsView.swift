@@ -33,6 +33,7 @@ struct CollectionsView: View {
                         } description: {
                             Text("Range tes photos par thème. Une photo peut appartenir à plusieurs "
                                + "collections, et rien n'est écrit sur le NAS.")
+                                .foregroundStyle(Theme.muted)
                         } actions: {
                             Button("Nouvelle collection") { startCreating() }
                         }
@@ -49,7 +50,7 @@ struct CollectionsView: View {
                     LabeledContent(collection.name) {
                         Text(Undoer.count(collection.count, "élément", "éléments"))
                             .fontDesign(.rounded)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                     }
                 }
                 .swipeActions(edge: .trailing) {

@@ -85,6 +85,7 @@ struct PlacesMapView: View {
                     Text(waiting > 0
                          ? "Les lieux de tes photos se liront sur le NAS au retour à la maison."
                          : "Aucune photo indexée ne porte de coordonnées GPS.")
+                        .foregroundStyle(Theme.muted)
                 }
                 .padding()
                 .background(.regularMaterial,
