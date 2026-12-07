@@ -2671,6 +2671,53 @@ where nothing is written.
 5. Select several photos in the grid, among them a Live Photo, then « Enregistrer dans
    Photos »: the Live Photo comes back Live, the others as they are.
 
+## The info panel
+
+Swiping up on a photo, or the ⓘ button in the top bar, opens a half sheet with what the file
+is beyond the picture: when it was taken, with what, how big, and where it sits on the NAS.
+The button is not a duplicate. The swipe is invisible to VoiceOver and to anyone who does not
+know it exists. It also replaces the invisible glyph that used to balance the close button.
+
+**Where each row comes from.** The capture date comes from what Keo already knows: the date
+the open page read, then the index's. The camera, the lens, the exposure and the pixel size
+are read from **the first 128 KB of the file**, through the read-only transport, once per
+photo and kept for as long as the viewer is open. 128 KB is the indexer's deep try: on the
+measured library, whatever it misses, the file never had. The weight, the folder and the name
+come from the listing. A video gets the rows the listing and the index can fill, without
+reading anything else.
+
+**The modification date is not a capture date.** When there is no capture date, the panel
+says « Prise de vue : Inconnue », and only then adds « Fichier modifié le », under that name.
+On a NAS it is the day of the copy, and the panel is not a reason to pass it off as anything
+else (CLAUDE.md §5).
+
+**Small rules, in `PhotoDetails` and `PhotoFacts`, checked by `checkInfoPanel` on a JPEG that
+ImageIO really writes:**
+
+- « Apple » + « iPhone 15 Pro » reads « Apple iPhone 15 Pro », as Photos says it; « Canon » +
+  « Canon EOS R6 » does not say Canon twice.
+- An iPhone writes its own name again at the head of the lens; it is said once, on the camera
+  row.
+- The focal length is the 35 mm equivalent when the file has it, then the aperture, the speed
+  and the ISO, in the order a camera prints them.
+- Orientations 5 to 8 swap width and height: a portrait photo is stored landscape.
+- The folder is the whole path from the volume, since two folders called « 2024 » are common.
+
+The sheet lets the photo underneath stay live up to its half height: paging there moves the
+panel to the next photo, as in Photos.
+
+### Checking by hand
+
+1. Open an iPhone photo and swipe up: the sheet rises halfway, with « Prise de vue », « Appareil
+   », « Objectif », « Réglages », « Dimensions », « Poids », « Dossier », « Nom du fichier ».
+2. Page to the next photo with the sheet open: the rows follow.
+3. Close the sheet, then tap ⓘ: same sheet. With VoiceOver, « Infos » is read on the button,
+   and each row is read as one element, label then value.
+4. A scanned photo or a screenshot with no EXIF: « Prise de vue : Inconnue », then « Fichier
+   modifié le », and no camera row.
+5. A video: date, weight, folder, name; no network read beyond the playback.
+6. Swipe down: the photo still closes towards its thumbnail, as before.
+
 ## The full-screen action bar
 
 Five identical circles, in the order the features had been written. The heart, the most
