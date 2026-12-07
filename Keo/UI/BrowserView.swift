@@ -196,7 +196,15 @@ struct BrowserView: View {
                 guard let anchor, anchor != opened else { return }
                 trace("dismiss scroll to \(anchor) at=\(mediaIndex[anchor].map(String.init) ?? "absent") "
                     + "n=\(contents.media.count)")
-                proxy.scrollTo(anchor, anchor: .center)
+                bringIntoView(anchor, proxy: proxy)
+            }
+            // The grid follows the viewer's pages under the cover, where nobody sees it move.
+            // Waiting for the dismissal was too late: the zoom looks for its cell the moment
+            // it starts, and a cell paged to from off screen did not exist yet, so the photo
+            // shrank towards the middle of the screen instead of flying home.
+            .onChange(of: anchor) { _, now in
+                guard viewing != nil, let now, now != opened else { return }
+                bringIntoView(now, proxy: proxy)
             }
             .coordinateSpace(name: Self.gridSpace)
             .onPreferenceChange(SectionTopKey.self) { tops in
@@ -271,9 +279,7 @@ struct BrowserView: View {
         .fullScreenCover(item: $duel) { request in
             DuelView(client: client, request: request)
         }
-        .sheet(item: $downloader.share) { payload in
-            ShareSheet(urls: payload.urls)
-        }
+        .background(SharePresenter(payload: gridShare))
         .sheet(item: $annotating) { item in
             NoteEditor(item: item) { body in
                 if body.isEmpty { noted.remove(item.path) } else { noted.insert(item.path) }
@@ -909,6 +915,30 @@ struct BrowserView: View {
             opened = item.id
             viewing = item
         }
+    }
+
+    /// `scrollTo` a cell only works once its section exists: a lazy stack knows the identity
+    /// of its own children, not of the cells inside a section it never built, and the cell
+    /// alone landed nowhere — the dismissal's scroll had never moved the grid. The section
+    /// first builds it, the cell on the next turn finds it.
+    private func bringIntoView(_ id: Item.ID, proxy: ScrollViewProxy) {
+        guard let index = mediaIndex[id],
+              let section = MediaSection.containing(index, in: sections) else {
+            proxy.scrollTo(id, anchor: .center)
+            return
+        }
+        proxy.scrollTo(section.id, anchor: .top)
+        Task { @MainActor in
+            await Task.yield()
+            proxy.scrollTo(id, anchor: .center)
+        }
+    }
+
+    /// The viewer presents the share sheet itself while it is open; this one, underneath its
+    /// cover, could only fight it for the same payload.
+    private var gridShare: Binding<Downloader.SharePayload?> {
+        Binding(get: { viewing == nil ? downloader.share : nil },
+                set: { downloader.share = $0 })
     }
 
     private func start(_ destination: Downloader.Destination) {

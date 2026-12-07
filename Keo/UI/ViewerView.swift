@@ -99,9 +99,7 @@ struct ViewerView: View {
             .opacity(1 - progress)
             .padding(.bottom, 4)
         }
-        .sheet(item: $downloader.share) { payload in
-            ShareSheet(urls: payload.urls)
-        }
+        .background(SharePresenter(payload: $downloader.share))
         .sheet(item: $annotating) { item in
             NoteEditor(item: item) { body in hasNote = !body.isEmpty }
         }
