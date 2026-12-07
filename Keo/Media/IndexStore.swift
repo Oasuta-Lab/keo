@@ -66,6 +66,14 @@ actor IndexStore {
         // NULL on purpose, and nullable: "nobody has looked" is a third state, and the `kind`
         // migration already taught this file what a wrong default costs.
         try? exec("ALTER TABLE file ADD COLUMN cid TEXT")
+        // A photo's position, for the map. All three nullable with no default, for the same
+        // reason as `cid`: `geo` NULL is "nobody has looked", which is exactly what every row
+        // written before these columns is. 0 is "looked, no position"; 1 carries lat/lon.
+        // A default of 0 would have stamped the whole library "no position" and the reread
+        // would never have reached it.
+        try? exec("ALTER TABLE file ADD COLUMN geo INTEGER")
+        try? exec("ALTER TABLE file ADD COLUMN lat REAL")
+        try? exec("ALTER TABLE file ADD COLUMN lon REAL")
         // 0 is "toward the trash", which is what every row written before the column was.
         try? exec("ALTER TABLE trash_intent ADD COLUMN direction INTEGER NOT NULL DEFAULT 0")
         // Rows written before the column existed were all read ones.
@@ -484,13 +492,21 @@ actor IndexStore {
                 let capture = preservingCapture
                     ? "coalesce(excluded.capture, file.capture)" : "excluded.capture"
                 try prepare("""
-                    INSERT INTO file (folder_id, name, size, capture, read, kind, gen, cid)
-                    VALUES (?, ?, ?, ?, 1, ?, ?, ?)
+                    INSERT INTO file (folder_id, name, size, capture, read, kind, gen, cid,
+                                      geo, lat, lon)
+                    VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(folder_id, name, size)
                     DO UPDATE SET capture = \(capture), read = 1,
                                   kind = excluded.kind, gen = excluded.gen,
                                   -- An unread pass must not erase what a read one learned.
-                                  cid = coalesce(excluded.cid, file.cid)
+                                  cid = coalesce(excluded.cid, file.cid),
+                                  -- Same for the position: a writer that did not look
+                                  -- (an adoption, a document) leaves it as it was.
+                                  lat = CASE WHEN excluded.geo IS NULL THEN file.lat
+                                             ELSE excluded.lat END,
+                                  lon = CASE WHEN excluded.geo IS NULL THEN file.lon
+                                             ELSE excluded.lon END,
+                                  geo = coalesce(excluded.geo, file.geo)
                     """, into: &statement)
 
                 for (item, capture) in results {
@@ -510,6 +526,7 @@ actor IndexStore {
                     } else {
                         sqlite3_bind_null(statement, 7)
                     }
+                    bindPlace(statement, from: 8, item.place)
                     guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.write(message) }
                 }
             }
@@ -696,6 +713,123 @@ actor IndexStore {
         let generation = try folderGeneration(folder)
         try commit([(item, capture)], in: folder, generation: generation,
                    preservingCapture: true)
+    }
+
+    // MARK: Places
+
+    /// `geo`, `lat`, `lon` from three consecutive parameters. `nil` binds three NULLs:
+    /// nobody looked, and the upsert keeps whatever the row already knew.
+    private func bindPlace(_ statement: OpaquePointer?, from index: Int32, _ place: PlaceTag?) {
+        switch place {
+        case nil:
+            for offset in 0..<Int32(3) { sqlite3_bind_null(statement, index + offset) }
+        case .nowhere:
+            sqlite3_bind_int64(statement, index, 0)
+            sqlite3_bind_null(statement, index + 1)
+            sqlite3_bind_null(statement, index + 2)
+        case .at(let latitude, let longitude):
+            sqlite3_bind_int64(statement, index, 1)
+            sqlite3_bind_double(statement, index + 1, latitude)
+            sqlite3_bind_double(statement, index + 2, longitude)
+        }
+    }
+
+    /// What the reread still has to look at: photos read before positions were kept.
+    ///
+    /// Dated ones only. On the 580-photo sample, not one photo without a capture date carried
+    /// a position: the GPS block rides with the date, and a prefix that found no date found
+    /// no position either. Rereading the undated ones would cost network for nothing measured.
+    /// Newest first, since those are the ones most likely to be looked for on the map.
+    private static let placelessFilter = """
+        fi.kind = 1 AND fi.read = 1 AND fi.capture IS NOT NULL AND fi.geo IS NULL
+        """
+
+    func placeless(limit: Int) throws -> [Item] {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare(Self.fileColumns + """
+             WHERE \(Self.placelessFilter) AND \(Self.kept())
+             ORDER BY fi.capture DESC, d.path, fi.name LIMIT ?1
+            """, into: &statement)
+        sqlite3_bind_int64(statement, 1, Int64(limit))
+        return items(from: statement)
+    }
+
+    func placelessCount() throws -> Int {
+        try open()
+        return Int(try scalar("SELECT count(*) FROM file fi JOIN folder d ON d.id = fi.folder_id "
+                              + "WHERE \(Self.placelessFilter) AND \(Self.kept())") ?? 0)
+    }
+
+    /// Writes what the reread found. An `UPDATE` and never an insert, and only over a row
+    /// still unlooked-at: a file the walk swept away meanwhile is not brought back, and a
+    /// position the indexer wrote in between is not overwritten. Nothing else on the row is
+    /// touched — not `read`, not `gen`, not `capture` — so the indexing lifecycle never sees
+    /// this pass.
+    func notePlaces(_ found: [(item: Item, place: PlaceTag)]) throws {
+        try open()
+        guard !found.isEmpty else { return }
+        try exec("BEGIN IMMEDIATE")
+        do {
+            var statement: OpaquePointer?
+            defer { sqlite3_finalize(statement) }
+            try prepare("""
+                UPDATE file SET geo = ?1, lat = ?2, lon = ?3
+                WHERE folder_id = (SELECT id FROM folder WHERE path = ?4)
+                  AND name = ?5 AND size = ?6 AND geo IS NULL
+                """, into: &statement)
+            for (item, place) in found {
+                sqlite3_reset(statement)
+                bindPlace(statement, from: 1, place)
+                bind(statement, 4, (item.path as NSString).deletingLastPathComponent)
+                bind(statement, 5, item.name)
+                sqlite3_bind_int64(statement, 6, item.size)
+                guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.write(message) }
+            }
+            try exec("COMMIT")
+        } catch {
+            try? exec("ROLLBACK")
+            throw error
+        }
+    }
+
+    /// Every photo the map can show. Photos only: a Live Photo's video sits at the same spot
+    /// as its still, and the pile stays hidden here as in every other view.
+    private static let placedFilter = "fi.kind = 1 AND fi.geo = 1 AND fi.live = 0"
+
+    func placedPhotos() throws -> [PlacedPhoto] {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("""
+            SELECT d.path, fi.name, fi.size, fi.capture, fi.kind, fi.cid, fi.lat, fi.lon
+            FROM file fi JOIN folder d ON d.id = fi.folder_id
+            WHERE \(Self.placedFilter) AND \(Self.kept())
+            """, into: &statement)
+        var found: [PlacedPhoto] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let folder = sqlite3_column_text(statement, 0),
+                  let name = sqlite3_column_text(statement, 1) else { continue }
+            let capture = sqlite3_column_type(statement, 3) == SQLITE_NULL
+                ? nil : Date(timeIntervalSince1970: sqlite3_column_double(statement, 3))
+            var item = Item(path: String(cString: folder) + "/" + String(cString: name),
+                            name: String(cString: name), isDirectory: false,
+                            size: sqlite3_column_int64(statement, 2), modified: nil,
+                            mimeType: Item.Kind.image.mimeHint, captureDate: capture)
+            if let raw = sqlite3_column_text(statement, 5) { item.contentID = String(cString: raw) }
+            let latitude = sqlite3_column_double(statement, 6)
+            let longitude = sqlite3_column_double(statement, 7)
+            item.place = .at(latitude: latitude, longitude: longitude)
+            found.append(PlacedPhoto(item: item, latitude: latitude, longitude: longitude))
+        }
+        return found
+    }
+
+    func placedCount() throws -> Int {
+        try open()
+        return Int(try scalar("SELECT count(*) FROM file fi JOIN folder d ON d.id = fi.folder_id "
+                              + "WHERE \(Self.placedFilter) AND \(Self.kept())") ?? 0)
     }
 
     private func folderGeneration(_ folder: String) throws -> Int64 {

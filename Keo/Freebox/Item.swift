@@ -1,5 +1,11 @@
 import Foundation
 
+/// A photo's position, once its metadata has been read.
+enum PlaceTag: Hashable, Sendable {
+    case nowhere
+    case at(latitude: Double, longitude: Double)
+}
+
 /// One entry on the NAS. Pure value type: no reference to the client that produced it,
 /// so it is cheap to copy across a large listing and safe to hand between tasks.
 struct Item: Identifiable, Hashable, Sendable {
@@ -20,6 +26,11 @@ struct Item: Identifiable, Hashable, Sendable {
     /// `""` — looked, and the file carries none, which is simply what an ordinary photo or a
     /// real video looks like. A UUID — this file belongs to the moment it names.
     var contentID: String?
+
+    /// Where the photo was taken, as its own EXIF says. Same three states as `contentID`:
+    /// `nil` — nobody has looked; `.nowhere` — looked, the file carries no position;
+    /// `.at` — the GPS block's position.
+    var place: PlaceTag?
 
     /// Number of entries inside, when the box reports it. Free: it is already in the listing.
     let childCount: Int?

@@ -169,10 +169,10 @@ final class Indexer: ObservableObject {
     /// Measured on 120 photos from a real library: 4 KB found only 39 % of the dates, 16 KB
     /// 92 %, and 24 KB 99 % — for the same average transfer as 16 KB, since a miss costs a
     /// second request. Past 24 KB the curve is flat.
-    nonisolated private static let prefixBytes = 24 << 10
+    nonisolated static let prefixBytes = 24 << 10
     /// Second try, for the last 1 %. On that same sample, no photo revealed a date only in
     /// the full file: whatever 128 KB misses is genuinely undated.
-    nonisolated private static let deepPrefixBytes = 128 << 10
+    nonisolated static let deepPrefixBytes = 128 << 10
     private static let publishEvery = 20
     /// Backstop against a symlink loop turning this into an infinite walk.
     private static let folderLimit = 5_000
@@ -716,12 +716,17 @@ final class Indexer: ObservableObject {
                             // missing is genuinely missing, not truncated.
                             var stamped = item
                             let head = try await client.bytes(item.path, prefix: Self.prefixBytes)
+                            // The position too, and wherever the ladder stops its verdict
+                            // is final: measured, the GPS block never lies past the rung
+                            // that found the date (`PhotoPlace`).
                             if let date = ImageDecoding.captureDate(prefix: head) {
                                 stamped.contentID =
                                     ImageDecoding.contentIdentifier(prefix: head) ?? ""
+                                stamped.place = PhotoPlace.read(prefix: head)
                                 return (stamped, .success(date))
                             }
                             guard item.size > Int64(Self.prefixBytes) else {
+                                stamped.place = PhotoPlace.read(prefix: head)
                                 return (stamped, .success(nil))
                             }
                             let deeper = try await client.bytes(item.path,
@@ -730,6 +735,7 @@ final class Indexer: ObservableObject {
                                 stamped.contentID =
                                     ImageDecoding.contentIdentifier(prefix: deeper) ?? ""
                             }
+                            stamped.place = PhotoPlace.read(prefix: deeper)
                             return (stamped,
                                     .success(ImageDecoding.captureDate(prefix: deeper)))
                         } catch {

@@ -945,5 +945,6 @@ try await checkMorningReminders()
 try await checkRootIsNotItsOwnChild()
 try await checkFolderExclusion()
 checkVideoRange()
+try await checkPlaces()
 
 try await checkWidget()
