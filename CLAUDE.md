@@ -53,10 +53,11 @@ swiftc -swift-version 6 -D DEBUG \
   Keo/Media/IndexStore.swift Keo/Media/PrefetchWindow.swift Keo/Media/Plural.swift \
   Keo/Media/VideoDate.swift Keo/Media/WalkSummary.swift Keo/Media/LastPass.swift Keo/Media/WidgetManifest.swift Keo/Media/MonthDay.swift Keo/Media/MorningPlan.swift Keo/Media/CacheEncoding.swift Keo/Media/DiscardPile.swift Keo/Media/TrashPlan.swift Keo/Media/TrashBatch.swift Keo/Media/TriageSeries.swift \
   Keo/Media/SimilarGroups.swift Keo/Media/SimilarDuel.swift Keo/Media/SimilarStore.swift \
-  Keo/Media/SimilarLibrary.swift Keo/Media/FeaturePrinter.swift Keo/Media/ReadableVeil.swift Keo/Sync/SyncModel.swift \
+  Keo/Media/SimilarLibrary.swift Keo/Media/FeaturePrinter.swift Keo/Media/ReadableVeil.swift \
+  Keo/Media/PhotoDetails.swift Keo/Sync/SyncModel.swift \
   Keo/UI/MediaDate.swift Keo/UI/RailLayout.swift Keo/UI/BrowserSource.swift \
   Keo/UI/DeepLink.swift Keo/UI/HumanDate.swift Keo/UI/IndexingLine.swift \
-  Keo/UI/Climb.swift Keo/UI/FrontPage.swift Keo/UI/DayPages.swift \
+  Keo/UI/Climb.swift Keo/UI/FrontPage.swift Keo/UI/DayPages.swift Keo/UI/PhotoFacts.swift \
   Tests/main.swift Tests/store.swift Tests/favourites.swift Tests/videodatechecks.swift \
   Tests/sync.swift Tests/search.swift Tests/covers.swift Tests/notes.swift \
   Tests/stats.swift Tests/widget.swift Tests/links.swift Tests/live.swift Tests/dates.swift \
@@ -64,7 +65,7 @@ swiftc -swift-version 6 -D DEBUG \
   Tests/indexation.swift Tests/breadcrumb.swift Tests/videorange.swift Tests/onthisday.swift \
   Tests/reminders.swift Tests/thumbformat.swift Tests/discards.swift Tests/trash.swift Tests/triage.swift \
   Tests/similar.swift Tests/duel.swift Tests/une.swift Tests/yearbyyear.swift Tests/veil.swift \
-  Tests/exports.swift \
+  Tests/exports.swift Tests/photoinfo.swift \
   -o /tmp/keocheck && /tmp/keocheck
 ```
 
@@ -184,7 +185,8 @@ in its database rather than ask it.
   otherwise it inherits the path of the stack that presented it and pushes behind the sheet.
 - **The modification date is not a capture date.** On a NAS it is the copy date. Never let it
   feed sorting, sections or the timeline: it pushes to the top photos nobody took that day.
-  It is stated under the photo, and nowhere else.
+  It is stated under the photo and in the viewer's info panel, under its own name, and
+  nowhere else.
 - **SQLite schema migration**: a `NOT NULL DEFAULT 0` column on `kind` turned every
   already-indexed photo into a folder. Check what the default value means in the enumeration,
   not only in the SQL.

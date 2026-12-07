@@ -45,6 +45,10 @@ struct ViewerView: View {
     /// does not own. Keyed by page rather than a single slot — paging builds the neighbour
     /// before it retires the page leaving, and one slot would hand the bar the wrong player.
     @State private var players: [Item.ID: AVPlayer] = [:]
+    @State private var showingInfo = false
+    /// Read once per photo from a prefix of the file, so paging back and forth under the
+    /// panel does not fetch the same bytes again.
+    @State private var details: [Item.ID: PhotoDetails] = [:]
 
     /// The dismiss drag rewrites `drag` on every touch frame and the body reads `current`
     /// several times per pass; a linear scan of a 14 600-item folder does not fit in a frame.
@@ -100,6 +104,17 @@ struct ViewerView: View {
         }
         .sheet(item: $annotating) { item in
             NoteEditor(item: item) { body in hasNote = !body.isEmpty }
+        }
+        .sheet(isPresented: $showingInfo) {
+            if let current {
+                InfoPanel(item: current, capture: captured[current.id] ?? current.captureDate,
+                          client: client, details: $details)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                    // The photo stays live under the half sheet: paging there moves the panel
+                    // to the next photo, as in Photos.
+                    .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+            }
         }
         .collectionPicker(choosing: $choosingCollection, collections: collections) { collection in
             add(to: collection)
@@ -270,8 +285,11 @@ struct ViewerView: View {
 
             Spacer(minLength: 0)
 
-            // Balances the close button so the caption stays centred.
-            Glyph("xmark").opacity(0).allowsHitTesting(false)
+            // The swipe up is invisible to VoiceOver and to anyone who does not know it is
+            // there; the button is the same door, and it balances the close button.
+            Button { showingInfo = true } label: { Glyph("info") }
+                .accessibilityLabel("Infos")
+                .disabled(current == nil)
         }
         .padding(.horizontal, 16)
     }
@@ -441,12 +459,21 @@ struct ViewerView: View {
     private var dismissDrag: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                guard !zoomed,
+                // Only downwards: up opens the panel, and a photo that followed the finger
+                // up would read as the dismiss going the wrong way.
+                guard !zoomed, value.translation.height > 0,
                       abs(value.translation.height) > abs(value.translation.width) else { return }
                 drag = value.translation
             }
             .onEnded { value in
-                guard !zoomed, drag != .zero else { return }
+                guard !zoomed else { return }
+                let upwards = -value.translation.height
+                if drag == .zero, upwards > abs(value.translation.width),
+                   upwards > 60 || -value.predictedEndTranslation.height > 250 {
+                    showingInfo = true
+                    return
+                }
+                guard drag != .zero else { return }
                 if value.translation.height > 140 || value.predictedEndTranslation.height > 400 {
                     // Hand the photo back at its natural frame first: the zoom transition
                     // animates from what it is given, and a frame already shrunk by the drag
@@ -522,6 +549,59 @@ private struct Glyph: View {
             .padding(12)
             .background(.ultraThinMaterial, in: Circle())
             .contentShape(Circle())
+    }
+}
+
+// MARK: - Info panel
+
+/// What the file is, beyond the picture. Everything comes from what Keo already knows —
+/// the listing and the index — except the camera's own metadata, read from the head of the
+/// file through the read-only transport, once per photo.
+private struct InfoPanel: View {
+    let item: Item
+    let capture: Date?
+    let client: FreeboxClient
+    @Binding var details: [Item.ID: PhotoDetails]
+
+    @State private var reading = false
+
+    private var lines: [PhotoFacts.Line] {
+        PhotoFacts.lines(for: item, capture: capture, details: details[item.id])
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(lines) { line in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(line.label)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Text(line.value)
+                            .textSelection(.enabled)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if reading {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Lecture des métadonnées…")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Infos")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .task(id: item.path) {
+            guard item.kind == .image, details[item.id] == nil else { return }
+            reading = true
+            defer { reading = false }
+            guard let head = try? await client.bytes(item.path, prefix: PhotoDetails.prefixBytes),
+                  !Task.isCancelled,
+                  let read = PhotoDetails.read(prefix: head) else { return }
+            details[item.id] = read
+        }
     }
 }
 
