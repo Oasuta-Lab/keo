@@ -85,6 +85,38 @@ enum DiscardPile {
         Plural.count(count, "fichier remis", "fichiers remis")
     }
 
+    /// The head of the pile, where what reassures has to be read before the button rather than
+    /// in its confirmation: « 3 photos et 1 vidéo attendent ton feu vert, 31 Mo en tout. Pour
+    /// l'instant, rien n'a bougé sur la Freebox. »
+    ///
+    /// The weight is the pile's own total, Live videos included, the one the confirmation will
+    /// announce; the kinds are what the grid shows, so a photo and its hidden video count once.
+    static func waiting(photos: Int, videos: Int, others: Int, bytes: Int64,
+                        locale: Locale = .current) -> String? {
+        let total = photos + videos + others
+        guard total > 0 else { return nil }
+        var parts = [photos > 0 ? Plural.count(photos, "photo", "photos") : nil,
+                     videos > 0 ? Plural.count(videos, "vidéo", "vidéos") : nil].compactMap { $0 }
+        if others > 0 {
+            parts.append(Plural.count(others, parts.isEmpty ? "fichier" : "autre fichier",
+                                      parts.isEmpty ? "fichiers" : "autres fichiers"))
+        }
+        let what = parts.count > 1
+            ? parts.dropLast().joined(separator: ", ") + " et " + parts[parts.count - 1]
+            : parts[0]
+        let weight = bytes.formatted(.byteCount(style: .file).locale(locale))
+        return total > 1
+            ? "\(what) attendent ton feu vert, \(weight) en tout. "
+                + "Pour l'instant, rien n'a bougé sur la Freebox."
+            : "\(what) attend ton feu vert (\(weight)). "
+                + "Pour l'instant, rien n'a bougé sur la Freebox."
+    }
+
+    /// Where the pile goes, and how back is found: said once, under the sentence above.
+    static let destination = "Au feu vert, tout part dans « Corbeille Keo », à la racine du "
+        + "disque de la Freebox. Rien n'y est effacé : dans Parcourir, un appui long sur un "
+        + "fichier de la corbeille, puis « Remettre en place »."
+
     /// « 3 fichiers · 1,2 Go » — the line on the home card.
     static func summary(count: Int, bytes: Int64, locale: Locale = .current) -> String {
         let weight = bytes.formatted(.byteCount(style: .file).locale(locale))

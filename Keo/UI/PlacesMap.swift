@@ -100,15 +100,12 @@ struct PlacesMapView: View {
         }
         .overlay {
             if loaded, photos.isEmpty, !reading.running {
-                ContentUnavailableView {
-                    Label("Aucune photo située", systemImage: "map")
-                } description: {
-                    Text(waiting > 0
-                         ? "Les lieux de tes photos se liront sur le NAS au retour à la maison."
-                         : "Aucune photo indexée ne porte de coordonnées GPS.")
-                        .foregroundStyle(Theme.muted)
-                }
-                .padding()
+                EmptyPage(title: "Aucune photo\nsur la carte.",
+                          lead: waiting > 0
+                              ? "Les lieux de tes photos se liront sur la Freebox, au retour à "
+                                + "la maison."
+                              : "Aucune photo indexée ne porte de coordonnées GPS.",
+                          scrolls: false)
                 .background(.regularMaterial,
                             in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
                 .padding(32)

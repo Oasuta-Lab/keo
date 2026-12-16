@@ -159,21 +159,13 @@ struct SearchView: View {
     @ViewBuilder
     private var content: some View {
         if query.isEmpty {
-            ContentUnavailableView {
-                Label("Rechercher", systemImage: "magnifyingglass")
-            } description: {
-                Text(scope)
-                    .foregroundStyle(Theme.muted)
-            } actions: {
+            EmptyPage(title: "Cherche\nune photo.",
+                      lead: "Un nom de fichier, de dossier, ou un mot d'une de tes notes.",
+                      hint: scope) {
                 indexingButton
             }
         } else if results.isEmpty, query == searched {
-            ContentUnavailableView {
-                Label("Rien trouvé", systemImage: "magnifyingglass")
-            } description: {
-                Text(scope)
-                    .foregroundStyle(Theme.muted)
-            } actions: {
+            EmptyPage(title: "Rien trouvé.", hint: scope) {
                 indexingButton
             }
         } else {

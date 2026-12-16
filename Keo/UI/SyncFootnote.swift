@@ -75,12 +75,9 @@ struct SyncFootnote: View {
 /// is nothing" — the user would believe everything is lost and start over on top of it.
 struct SyncRecoveryView: View {
     var body: some View {
-        ContentUnavailableView {
-            Label("Récupération en cours", systemImage: "icloud.and.arrow.down")
-        } description: {
-            Text("Tes favoris, épingles et collections reviennent d'iCloud. "
-               + "Rien n'est perdu.")
-                .foregroundStyle(Theme.muted)
+        EmptyPage(title: "Tout revient\nd'iCloud.",
+                  lead: "Tes favoris, tes épingles et tes collections arrivent. Rien n'est perdu.") {
+            ProgressView()
         }
     }
 }
