@@ -488,7 +488,8 @@ twelve photos would never come up.
   the one file the draw landed on (`OFFSET` in that folder and year). Nothing is kept in
   memory between throws.
 - **Again**: in the viewer, a die in its own bubble at the left of the action bar, mirroring
-  the Live one at the right. It replaces the photo, and the next throw lands **in another year**
+  the Live one at the right (just above the bar on a video, whose transport takes that end).
+  It replaces the photo, and the next throw lands **in another year**
   whenever the library has more than one: the same year twice reads as the dice not having
   been thrown. The pager holds one page, so a swipe never brings back a photo already passed.
 - **No shake.** Keo already answers a shake: it is the iOS undo, wired through `Undoer` and
@@ -505,8 +506,9 @@ To check by hand:
 3. The die at the bottom left: another photo, from another year; again and again, videos
    among them, play in the bar.
 4. Something in « À supprimer », and a folder holding only that: it never comes up.
-5. AX3: the three round buttons still fit beside the date and the logotype; the die in the
-   viewer stops growing like the bar's glyphs.
+5. AX3: the three round buttons go under the logotype, in a row of their own, rather than
+   squeezing the date into a column of letters; the die in the viewer stops growing like the
+   bar's glyphs.
 
 ### A reminder in the morning
 
