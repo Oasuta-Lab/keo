@@ -1388,7 +1388,9 @@ private struct PileHead: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
+        .padding(.leading, 16)
+        // Clear of the timeline rail, whose year chip floats over the top right of the grid.
+        .padding(.trailing, 64)
         .padding(.top, 12)
         .padding(.bottom, 16)
         .accessibilityElement(children: .combine)
