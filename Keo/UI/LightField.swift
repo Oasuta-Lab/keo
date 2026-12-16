@@ -92,9 +92,70 @@ struct LightCard: ViewModifier {
     }
 }
 
+/// Glass over a grid: a bar or a pill that photographs scroll under. The card's colour at
+/// `PhotoLight.veil`, so the text on it reads over the blackest photo in light and the whitest
+/// in dark. No material under it: a material makes `.primary` vibrant, a colour no check can
+/// bound, and at the veil's opacity the blur hardly showed anyway. Opaque under Reduce
+/// Transparency and Increase Contrast; a pill gets an edge under the latter.
+struct LightGlass<S: Shape>: ViewModifier {
+    let palette: PhotoLight.Palette
+    let shape: S
+    let outlined: Bool
+
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var opaque: Bool { reduceTransparency || contrast == .increased }
+
+    func body(content: Content) -> some View {
+        let veil = opaque ? 1 : PhotoLight.veil(palette, Contrast.Appearance(scheme),
+                                                 increased: contrast == .increased)
+        content
+            .background { shape.fill(Color(light: palette.card).opacity(veil)) }
+            .overlay {
+                if outlined, contrast == .increased {
+                    shape.stroke(Color(.separator), lineWidth: 1).allowsHitTesting(false)
+                }
+            }
+    }
+}
+
 extension View {
     func lightCard(_ palette: PhotoLight.Palette, radius: CGFloat) -> some View {
         modifier(LightCard(palette: palette, radius: radius))
+    }
+
+    /// A bar across the screen, under the navigation bar or above the grid.
+    func lightBar(_ palette: PhotoLight.Palette) -> some View {
+        modifier(LightGlass(palette: palette, shape: Rectangle(), outlined: false))
+    }
+
+    func lightPill(_ palette: PhotoLight.Palette) -> some View {
+        modifier(LightGlass(palette: palette, shape: Capsule(), outlined: true))
+    }
+}
+
+extension PhotoLight {
+    /// The light of a photograph, from its thumbnail: almost always already decoded by the
+    /// grid, never the original. Kept by path, so the next screen asking for it has it at once.
+    static func read(_ item: Item, client: FreeboxClient) async -> Light? {
+        if let kept = await Cache.shared.light(for: item.path) { return kept }
+        guard let thumb = await ThumbnailPipeline.shared.thumbnail(for: item, client: client),
+              let cgImage = thumb.cgImage, !Task.isCancelled else { return nil }
+        guard let light = await Task.detached(priority: .userInitiated, operation: {
+            ReadableVeil.tone(of: cgImage).map(PhotoLight.light(of:))
+        }).value else { return nil }
+        await Cache.shared.keep(light, for: item.path)
+        return light
+    }
+
+    /// A screen's palette, from the light it was given or the plain one while it has none.
+    static func palette(for light: Light?, _ scheme: ColorScheme, _ contrast: ColorSchemeContrast) -> Palette {
+        let look = Contrast.Appearance(scheme)
+        let increased = contrast == .increased
+        guard let light else { return .plain(look, increased: increased) }
+        return palette(for: light, look, increased: increased)
     }
 }
 
