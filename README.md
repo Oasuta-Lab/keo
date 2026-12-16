@@ -593,6 +593,30 @@ is shown rather than an invented date.
 It is also the answer to the sorting limit: in full screen, the real date is known. The grid,
 though, cannot sort on it without downloading a piece of every file.
 
+### How long ago
+
+Beside a capture date, how long ago: « 11 mai 2024 à 12:40 · il y a 2 ans », to place the
+photo at a glance (`MediaDate.ago`, checked in `Tests/elapsed.swift`). The rule:
+
+- **Only from a capture date.** Under « Modifié le », nothing: the copy date would say how
+  long ago the file was copied and read as how long ago the photo was taken.
+- **Whole years since the anniversary**, not a difference of calendar years: a photo of
+  30 December seen on 2 January is three days old, not « il y a 1 an ». Counted from the
+  start of each day, so on the anniversary the new figure shows from the morning. A 29 February
+  has its anniversary on 1 March.
+- **Under a year, whole months**: « il y a 3 mois », « il y a 1 mois » (« mois » does not
+  take an « s »). **Under a month, nothing**: the date beside it already reads as recent. A
+  date ahead of the phone's clock says nothing either.
+- **Numerals**, « il y a 8 ans » rather than « il y a huit ans » as « Ce jour-là » says it
+  (`HumanDate`): here it sits beside a date written in figures, in the smallest type of the
+  screen, and a figure reads faster there.
+- One line while it fits; at the large text sizes the elapsed time goes under the date rather
+  than breaking the date in the middle.
+
+To check by hand: a photo with an EXIF date of a few years ago says « · il y a N ans »; a
+photo of the last weeks says nothing more than its date; a photo shown « Modifié le … » says
+nothing more either; at AX3 the date and « il y a N ans » are two lines in the capsule.
+
 ## The copy date stays out of the timeline
 
 `timelineDate` fell back to `modified` when the capture date was missing. On a NAS, `modified`

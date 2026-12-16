@@ -67,6 +67,7 @@ swiftc -swift-version 6 -D DEBUG \
   Tests/reminders.swift Tests/thumbformat.swift Tests/discards.swift Tests/trash.swift Tests/triage.swift \
   Tests/similar.swift Tests/duel.swift Tests/doubles.swift Tests/une.swift Tests/yearbyyear.swift Tests/veil.swift Tests/legibility.swift Tests/lumiere.swift \
   Tests/exports.swift Tests/photoinfo.swift Tests/places.swift Tests/infoplace.swift \
+  Tests/elapsed.swift \
   -o /tmp/keocheck && /tmp/keocheck
 ```
 

@@ -952,4 +952,6 @@ checkVideoRange()
 try await checkPlaces()
 try await checkInfoPlace()
 
+checkElapsed()
+
 try await checkWidget()
