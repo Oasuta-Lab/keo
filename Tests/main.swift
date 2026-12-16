@@ -953,5 +953,6 @@ try await checkPlaces()
 try await checkInfoPlace()
 
 checkElapsed()
+checkCartel()
 
 try await checkWidget()

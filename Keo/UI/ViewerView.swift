@@ -52,6 +52,8 @@ struct ViewerView: View {
     @State private var details: [Item.ID: PhotoDetails] = [:]
     /// Each photo's light, read from its thumbnail as it comes on screen (Lumière).
     @State private var lights: [Item.ID: PhotoLight.Light] = [:]
+    /// Where each photo was taken, once named: for the cartel, which never shows coordinates.
+    @State private var places: [Item.ID: String] = [:]
     @Environment(\.colorSchemeContrast) private var colorContrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -138,6 +140,11 @@ struct ViewerView: View {
         }
         .task(id: currentID) { await readMarks() }
         .task(id: currentID) { await readLight() }
+        // Again once the info panel has read the file's own GPS block, for a photo the index
+        // had no position for.
+        .task(id: [currentID ?? "", currentID.flatMap { details[$0] } == nil ? "" : "lu"]) {
+            await readPlace()
+        }
         // An undo while the photo is open must move the heart back too.
         .onChange(of: undoer.revision) { _, _ in
             Task {
@@ -173,6 +180,24 @@ struct ViewerView: View {
         guard let current, current.kind == .image, lights[current.id] == nil,
               let light = await PhotoLight.read(current, client: client) else { return }
         lights[current.id] = light
+    }
+
+    /// The cache first; the geocoder only for a spot never asked, one request at a time
+    /// (\`PlaceNamer\`), and dropped when paging moves on before it answers.
+    private func readPlace() async {
+        guard let current, places[current.id] == nil,
+              let position = PhotoFacts.position(of: current, details: details[current.id])
+        else { return }
+        let lookup: PlaceName.Lookup
+        if let known = await PlaceNamer.shared.remembered(latitude: position.latitude,
+                                                          longitude: position.longitude) {
+            lookup = known
+        } else {
+            lookup = await PlaceNamer.shared.name(latitude: position.latitude,
+                                                  longitude: position.longitude)
+        }
+        guard !Task.isCancelled, case .named(let name) = lookup else { return }
+        places[current.id] = name
     }
 
     private func readMarks() async {
@@ -295,21 +320,21 @@ struct ViewerView: View {
 
             Spacer(minLength: 0)
 
-            if let current {
+            if let cartel {
                 VStack(spacing: 1) {
-                    Text(current.name)
-                        .font(.footnote.weight(.medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    Text(cartel.day)
+                        .font(.subheadline.weight(.bold))
+                        .fontDesign(.rounded)
                     // A white at 0.85 rather than Muted: the grey is opaque, and to read at 5:1
                     // over a white sky it would need a glass that is all but black.
-                    if let caption {
-                        dateLine(caption)
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(PhotoLight.caption))
-                    }
+                    detailLine(cartel)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(PhotoLight.caption))
                 }
+                .multilineTextAlignment(.center)
                 .foregroundStyle(.white)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(cartel.spoken)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
                 // A capsule at one line of each, a rounded rectangle once the text sizes stack
@@ -331,21 +356,26 @@ struct ViewerView: View {
         .padding(.horizontal, 16)
     }
 
-    /// « 11 mai 2024 à 12:40 · il y a 2 ans » on one line while it fits; at the large text
-    /// sizes the elapsed time goes under the date rather than breaking it in the middle.
+    private var cartel: Cartel? {
+        guard let current else { return nil }
+        return Cartel(date: caption, place: places[current.id], ago: caption?.ago())
+    }
+
+    /// « 16 h 42 · Larmor-Plage · il y a deux ans » on one line while it fits; at the large
+    /// text sizes the elapsed time goes under the hour and the place rather than breaking the
+    /// line in the middle.
     @ViewBuilder
-    private func dateLine(_ caption: MediaDate) -> some View {
-        if let ago = caption.ago() {
+    private func detailLine(_ cartel: Cartel) -> some View {
+        if let moment = cartel.moment, let ago = cartel.ago {
             ViewThatFits(in: .horizontal) {
-                Text("\(caption.text) · \(ago)").lineLimit(1)
+                Text("\(moment) · \(ago)").lineLimit(1)
                 VStack(spacing: 1) {
-                    Text(caption.text)
+                    Text(moment)
                     Text(ago)
                 }
-                .multilineTextAlignment(.center)
             }
-        } else {
-            Text(caption.text)
+        } else if let detail = cartel.detail {
+            Text(detail)
         }
     }
 
@@ -440,7 +470,7 @@ struct ViewerView: View {
                 ActionGlyph(pile ? "arrow.uturn.backward" : "trash")
             }
             .disabled(acting)
-            .accessibilityLabel(pile ? "Remettre" : "Supprimer")
+            .accessibilityLabel(pile ? "Remettre" : "Mettre de côté")
 
             Menu {
                 if let current {
