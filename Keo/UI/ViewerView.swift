@@ -321,7 +321,12 @@ struct ViewerView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .background { TintedGlass(shape: Capsule(), tint: palette.top, opacity: glass(palette.top)) }
+                // A capsule at one line of each, a rounded rectangle once the text sizes stack
+                // the date on several lines: a capsule that tall is an oval, and bites the words.
+                .background {
+                    TintedGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
+                                tint: palette.top, opacity: glass(palette.top))
+                }
             }
 
             Spacer(minLength: 0)

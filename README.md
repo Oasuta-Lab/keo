@@ -611,11 +611,14 @@ photo at a glance (`MediaDate.ago`, checked in `Tests/elapsed.swift`). The rule:
   (`HumanDate`): here it sits beside a date written in figures, in the smallest type of the
   screen, and a figure reads faster there.
 - One line while it fits; at the large text sizes the elapsed time goes under the date rather
-  than breaking the date in the middle.
+  than breaking the date in the middle. The capsule around them stays a capsule at the usual sizes and
+  becomes a rounded rectangle when the text stacks: that tall, a capsule is an oval and bites
+  the words.
 
 To check by hand: a photo with an EXIF date of a few years ago says « · il y a N ans »; a
 photo of the last weeks says nothing more than its date; a photo shown « Modifié le … » says
-nothing more either; at AX3 the date and « il y a N ans » are two lines in the capsule.
+nothing more either; at AX3 « il y a N ans » has a line of its own under the date, and the
+capsule becomes a rounded rectangle rather than an oval.
 
 ## The copy date stays out of the timeline
 
