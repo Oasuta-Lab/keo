@@ -3943,6 +3943,41 @@ actor IndexStore {
         return years
     }
 
+    /// The folder holding the most of each year's memories on that day, with how many it
+    /// holds: what the morning notification can name. Same bounded selection as
+    /// `memoryYears`, so the count is out of the same total. Newest year first; on a tie the
+    /// path decides, so the same morning always names the same folder.
+    func memoryFolders(on day: MonthDay, before today: Date,
+                       limit: Int = cardLimit) throws -> [MemoryFolder] {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("""
+            SELECT annee, path, n FROM (
+                SELECT CAST(strftime('%Y', capture, 'unixepoch', 'localtime') AS INTEGER) AS annee,
+                       path, count(*) AS n
+                FROM (SELECT fi.capture, d.path
+                      FROM file fi JOIN folder d ON d.id = fi.folder_id
+                      WHERE \(Self.memoryFilter)
+                      ORDER BY fi.capture DESC, d.path, fi.name LIMIT ?3)
+                GROUP BY annee, path)
+            ORDER BY annee DESC, n DESC, path
+            """, into: &statement)
+        bind(statement, 1, day.key)
+        sqlite3_bind_double(statement, 2,
+                            Calendar.current.startOfDay(for: today).timeIntervalSince1970)
+        sqlite3_bind_int64(statement, 3, Int64(limit))
+        var folders: [MemoryFolder] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let year = Int(sqlite3_column_int64(statement, 0))
+            guard folders.last?.year != year,
+                  let path = sqlite3_column_text(statement, 1) else { continue }
+            folders.append(MemoryFolder(year: year, path: String(cString: path),
+                                        count: Int(sqlite3_column_int64(statement, 2))))
+        }
+        return folders
+    }
+
     /// One filter for the card and for the notification that sends people to it: a morning
     /// that promises three photos must open on those three. `?1` is the day's key, `?2` the
     /// start of today.

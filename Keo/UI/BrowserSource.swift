@@ -36,6 +36,13 @@ enum BrowserSource: Hashable, Identifiable {
         }
     }
 
+    /// The title as it is said on screen: a folder without the sort prefix its owner typed to
+    /// order the Finder. `title` keeps the real name, which the breadcrumb and the pushes use.
+    var heading: String {
+        if case .folder(_, let title) = self { return FolderName.spoken(title) }
+        return title
+    }
+
     /// `nil` for the local collections: there is nothing to ask the box about.
     var folderPath: String? {
         if case .folder(let path, _) = self { return path }

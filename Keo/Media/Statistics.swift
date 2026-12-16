@@ -74,6 +74,13 @@ struct YearTally: Sendable, Identifiable {
     var total: Int { photos + videos }
 }
 
+/// The folder that holds the most of one year's memories on a given day.
+struct MemoryFolder: Sendable, Equatable {
+    let year: Int
+    let path: String
+    let count: Int
+}
+
 struct KindTally: Sendable {
     let kind: Item.Kind
     let count: Int

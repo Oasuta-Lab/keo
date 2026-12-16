@@ -248,7 +248,10 @@ except that the gestures of the week came up to it.
   « DERNIER MOMENT · Raclette chez Aoife · Vendredi · 14 éléments », and under it « Rien ce
   jour-là dans les années passées ». A tap opens the folder. Only with no dated photo at all
   does the page fall back to the plain header and the sentence. The folder's sort prefix
-  (« 12 Raclette… ») is not said; four digits are a year and stay.
+  (« 12 Raclette… ») is not said; four digits are a year and stay. The rule lives in
+  `FolderName.spoken` (`Keo/Media/`) and holds wherever a name is *said*: folder cards and
+  pins, grid titles, the widgets, the morning notification. The breadcrumb, the info panel
+  and the statistics keep the real name, the one the Finder shows.
 - **No query of its own.** The memories come with the summary, the newest photos with their
   shelf (read first, so the page does not open plain and jump), and the moment's count rides
   on the pins' `stats(for:)`.
@@ -578,6 +581,12 @@ and a tap opens Home on that day's card.
   same until then; after any answer the line goes away and the bell is: filled when mornings ring, a tap offers **Ne plus me rappeler**;
   struck through when they do not, a tap turns them back on, or opens Settings when iOS
   holds the refusal.
+- **It names the memory when a folder can.** With one year, the folder that holds at least
+  half of that day's photos gives the title, without its sort prefix and without a guessed
+  preposition: « Il y a 3 ans : Noël ». With several years, the body ends on « dont « Noël »
+  en 2023 ». A filing name says nothing and is never used (« 2023-12 », « Décembre 2023 »,
+  « DCIM », « 100APPLE », « Vrac »): the plain title stays. `IndexStore.memoryFolders`
+  counts over the same bounded selection as the card.
 - **Local, and nothing else.** No server, no push, nothing read from or written to the NAS.
 - **The tap goes through `DeepLink`** (`keo://onthisday?day=MM-DD`), into Home's stack with
   no destination of its own: the day becomes a `DayChoice`, so the next day is today again.

@@ -46,7 +46,7 @@ struct FolderCard: View {
 
             Spacer(minLength: 10)
 
-            Text(folder.name)
+            Text(FolderName.spoken(folder.name))
                 .font(.subheadline.weight(.medium))
                 .lineLimit(2, reservesSpace: true)
                 .multilineTextAlignment(.leading)

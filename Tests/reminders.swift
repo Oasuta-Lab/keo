@@ -84,6 +84,56 @@ func checkMorningReminders() async throws {
             == at(2026, 12, 7, 9),
            "calendrier bouddhiste : le déclencheur tombe le 7 décembre 2026 à 9 h — \(thai.fire)")
 
+    // --- naming the memory ------------------------------------------------------------------
+    let noel = MemoryFolder(year: 2023, path: "/NAS/Photos/2023/12 Noël", count: 8)
+    let named = MorningPlan.reminder(on: morning, years: [YearTally(year: 2023, photos: 12, videos: 0)],
+                                     folders: [noel], calendar: paris)!
+    assert(named.title == "Il y a 3 ans : Noël" && named.body == one.body,
+           "une année dont un dossier dit le jour : son nom en titre, sans préfixe de tri, "
+           + "sans préposition devinée — \(named.title) / \(named.body)")
+    let minority = MorningPlan.reminder(on: morning, years: [YearTally(year: 2023, photos: 12, videos: 0)],
+                                        folders: [MemoryFolder(year: 2023, path: noel.path, count: 5)],
+                                        calendar: paris)!
+    assert(minority.title == one.title,
+           "un dossier qui ne tient pas la moitié du jour ne le nomme pas — \(minority.title)")
+    for filing in ["/NAS/DCIM/100APPLE", "/NAS/Photos/2023/2023-12", "/NAS/Photos/2023/12 Décembre",
+                   "/NAS/Photos/Décembre 2023", "/NAS/Photos/Vrac", "/NAS/Photos/Camera Roll",
+                   "/NAS/Photos/2023"] {
+        let said = MorningPlan.reminder(on: morning, years: [YearTally(year: 2023, photos: 4, videos: 0)],
+                                        folders: [MemoryFolder(year: 2023, path: filing, count: 4)],
+                                        calendar: paris)!
+        assert(said.title == "Il y a 3 ans, ce jour-là…",
+               "un dossier de rangement ne nomme rien : \(filing) — \(said.title)")
+    }
+    assert(MorningPlan.telling("Anniversaire de Léa") && MorningPlan.telling("Ski à Tignes")
+           && MorningPlan.telling("Été 2024"),
+           "un nom qui raconte quelque chose est gardé")
+    let lastYearNamed = MorningPlan.reminder(on: morning, years: [YearTally(year: 2025, photos: 3, videos: 0)],
+                                             folders: [MemoryFolder(year: 2025, path: "/P/Ski", count: 3)],
+                                             calendar: paris)!
+    assert(lastYearNamed.title == "Il y a un an : Ski", lastYearNamed.title)
+    let twoNamed = MorningPlan.reminder(on: morning,
+                                        years: [YearTally(year: 2020, photos: 2, videos: 0),
+                                                YearTally(year: 2024, photos: 6, videos: 0)],
+                                        folders: [MemoryFolder(year: 2020, path: "/P/Plage", count: 2),
+                                                  MemoryFolder(year: 2024, path: "/P/03 Mariage", count: 4)],
+                                        calendar: paris)!
+    assert(twoNamed.title == two.title
+           && twoNamed.body == "8 photos de 2020 et 2024 à revoir, dont « Mariage » en 2024.",
+           "plusieurs années : le titre ne change pas, le corps nomme l'année la plus fournie — "
+           + "\(twoNamed.body)")
+    let manyNamed = MorningPlan.words(year: 2026, day: MonthDay(month: 12, day: 7)!,
+                                      found: [YearTally(year: 2022, photos: 2, videos: 0),
+                                              YearTally(year: 2019, photos: 2, videos: 0),
+                                              YearTally(year: 2015, photos: 2, videos: 0)],
+                                      folders: [MemoryFolder(year: 2019, path: "/P/Noël", count: 2),
+                                                MemoryFolder(year: 2015, path: "/P/Vrac", count: 2)])
+    assert(manyNamed.body == "De 2015 à 2022 : 6 photos à revoir, dont « Noël » en 2019.",
+           "trois années : seule celle qui a un vrai nom est citée — \(manyNamed.body)")
+    assert(Plural.media(photos: 0, videos: 1) == "1 vidéo"
+           && Plural.media(photos: 3, videos: 1) == "3 photos et 1 vidéo",
+           "photos et vidéos dites par leur nom, rien sur ce qui manque")
+
     // --- where a tap lands ------------------------------------------------------------------
     for day in [MonthDay(month: 12, day: 7)!, MonthDay(month: 2, day: 29)!, MonthDay(month: 1, day: 1)!] {
         assert(DeepLink(MorningPlan.link(day)) == .onThisDay(day),
@@ -144,6 +194,11 @@ func checkMorningReminders() async throws {
            && saidOn8.body == "3 photos et 1 vidéo de 2019 et 2023 à revoir.",
            "le matin du 8 décembre, depuis l'index — \(saidOn8.title) / \(saidOn8.body)")
 
+    let folders8 = try await store.memoryFolders(on: eighth, before: morningOf8)
+    assert(folders8 == [MemoryFolder(year: 2023, path: "/Photos", count: 1),
+                        MemoryFolder(year: 2019, path: "/Photos", count: 3)],
+           "un dossier par année, compté sur la même sélection que la carte — \(folders8)")
+
     // A heavy day: the morning counts what the card holds, its most recent 120, so
     // every year it announces is one the card can open.
     let heavy = (0..<IndexStore.cardLimit).map { (media(String(format: "fete%03d.jpg", $0)), local(2024, 6, 21, 10)) }
@@ -169,6 +224,6 @@ func checkMorningReminders() async throws {
     assert(ringing == ["keo.ce-jour-la.2026-12-07", "keo.ce-jour-la.2026-12-08"],
            "sur la semaine, seuls les matins qui ont des souvenirs sonnent — \(ringing)")
 
-    print("ok — rappel du matin : fenêtre, 9 h, silence les jours vides, textes, lien du jour, "
+    print("ok — rappel du matin : fenêtre, 9 h, silence les jours vides, textes, souvenir nommé, lien du jour, "
         + "compte identique à la carte")
 }

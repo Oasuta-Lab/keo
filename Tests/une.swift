@@ -54,15 +54,20 @@ func checkFrontPage() {
            "une photo sans dossier à ouvrir ne fait pas la une")
 
     // Sort prefixes.
-    assert(FrontPage.spoken("08 Bretagne") == "Bretagne", "« 08 » est un préfixe de tri")
-    assert(FrontPage.spoken("02 - Ski") == "Ski", "un préfixe suivi d'un tiret")
-    assert(FrontPage.spoken("3 mousquetaires") == "3 mousquetaires", "un seul chiffre fait partie du nom")
-    assert(FrontPage.spoken("2023 Noël") == "2023 Noël", "quatre chiffres sont une année : on la garde")
-    assert(FrontPage.spoken("12") == "12", "un nom qui n'est qu'un nombre reste entier")
-    assert(FrontPage.spoken("101 dalmatiens") == "101 dalmatiens", "trois chiffres font partie du nom")
-    assert(FrontPage.spoken("1er mai") == "1er mai", "« 1er » n'est pas un préfixe de tri")
-    assert(FrontPage.spoken("12 -") == "12 -", "rien après le préfixe : le nom reste entier")
-    assert(FrontPage.spoken("Anniversaires") == "Anniversaires", "un nom sans préfixe ne bouge pas")
+    assert(FolderName.spoken("08 Bretagne") == "Bretagne", "« 08 » est un préfixe de tri")
+    assert(FolderName.spoken("02 - Ski") == "Ski", "un préfixe suivi d'un tiret")
+    assert(FolderName.spoken("3 mousquetaires") == "3 mousquetaires", "un seul chiffre fait partie du nom")
+    assert(FolderName.spoken("2023 Noël") == "2023 Noël", "quatre chiffres sont une année : on la garde")
+    assert(FolderName.spoken("12") == "12", "un nom qui n'est qu'un nombre reste entier")
+    assert(FolderName.spoken("101 dalmatiens") == "101 dalmatiens", "trois chiffres font partie du nom")
+    assert(FolderName.spoken("1er mai") == "1er mai", "« 1er » n'est pas un préfixe de tri")
+    assert(FolderName.spoken("12 -") == "12 -", "rien après le préfixe : le nom reste entier")
+    assert(FolderName.spoken("Anniversaires") == "Anniversaires", "un nom sans préfixe ne bouge pas")
+    let grid = BrowserSource.folder(path: "/NAS/Photos/2023/12 Noël", title: "12 Noël")
+    assert(grid.heading == "Noël" && grid.title == "12 Noël",
+           "la grille dit « Noël » ; le vrai nom reste pour le fil d'Ariane")
+    assert(BrowserSource.collection(id: 1, name: "01 Best of").heading == "01 Best of",
+           "une collection garde le nom qu'on lui a donné dans Keo")
 
     // When.
     let now = day(2026, 12, 6, hour: 19)
