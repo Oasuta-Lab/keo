@@ -1983,9 +1983,9 @@ opens its photos in an ordinary grid (`BrowserSource.results`), which hides the 
 every grid; the map's own query hides it too. The cover is the root of its own stack, so it
 declares the grid's destinations once, itself.
 
-No place names: a cluster is titled by **when** (« Juillet 2023 », « 2023 », « 2019 – 2024 »),
-not where. Naming would mean `CLGeocoder`, a request to Apple per place; it is left for the
-day it is asked for.
+No place names on the map: a cluster is titled by **when** (« Juillet 2023 », « 2023 »,
+« 2019 – 2024 »), not where. Only the info panel names a place (« The place row », below):
+one photo, one spot, asked once.
 
 ### Checking the map by hand
 
@@ -2972,6 +2972,51 @@ ImageIO really writes:**
 The sheet lets the photo underneath stay live up to its half height: paging there moves the
 panel to the next photo, as in Photos.
 
+### The place row
+
+« possible d'ajouter la localisation dans la popup Infos d'une photo ? » A « Lieu » row, right
+under « Prise de vue » (when, then where), with a small map that does not move and a pin.
+
+- **Where the position comes from.** The map's own reader, `PhotoPlace.tag`, run on the same
+  properties the panel already parses from its 128 KB prefix: no second GPS parser, no extra
+  read. Before the panel has read the file, the index's copy (`Item.place`) is enough. The
+  `0, 0` rule of the map applies: a camera without a fix is not a place.
+- **No position, no row.** Never « Inconnu »: a photo nobody geotagged has nothing to say there.
+- **The name**, « Montmartre, Paris », comes from Apple's geocoder (`CLGeocoder`), in French:
+  the neighbourhood or the named area when there is one, the town (or the département
+  without one), and the country only when it is not the phone's region. It is the one place
+  where a position leaves the phone, and only to Apple; MapKit's tiles already did for the
+  map. No other service.
+- **Asked once per spot, ever.** Positions are rounded to three decimals (about 110 m), and
+  the answer is kept in the index's `place_name` table, keyed on that rounded spot. « No
+  name » (the open sea) is an answer and is kept too; a network failure is not, and is asked
+  again next time.
+- **Never two requests at a time.** The geocoder refuses a second one and throttles an app that
+  asks too often; paging through a holiday under the panel would trip both. `PlaceNamer`
+  queues requests, and one whose page is gone when its turn comes leaves without asking.
+- **Offline, or while waiting**, the row shows the coordinates, « 48,8566° N, 2,3522° E »,
+  and the name replaces them when it arrives.
+- **Tapping the map** opens Keo's own map, centred on the spot at a neighbourhood's width, as
+  a cover over the panel. A cover is a new stack whose root (`PlacesMapView`) declares its own
+  destinations, as when Home opens it: no view gains a `navigationDestination` (CLAUDE.md §5).
+  « Ouvrir dans Plans » was the fallback, and was not needed.
+
+**The labels lost their grey.** Measured on the simulator captures (Vision, WCAG ratio), the
+grey labels « Prise de vue », « Lieu »… read at 2:1 on the panel's glass over a bright photo:
+`Muted` is measured against Keo's own backgrounds, not against a blurred photograph. They are
+now the text colour, in semibold, and told apart from the value by weight and size: 5.7:1 at
+worst on the same captures, in both appearances and at AX3.
+
+`CLGeocoder` is deprecated since iOS 26 in favour of `MKReverseGeocodingRequest`, which does
+not exist on iOS 18, the deployment target: the compiler warns, and the switch waits for the
+target to move.
+
+Checked by `checkInfoPlace` on a JPEG that ImageIO really writes and on real SQLite: the
+position in the panel's details, the row that only exists with a position, the
+coordinates while offline, the rounding and its `-0.000`, the wording, the cache surviving a
+new store, a failure not kept, five concurrent requests for three spots making three calls
+one at a time, and a page left before its turn costing nothing.
+
 ### Checking by hand
 
 1. Open an iPhone photo and swipe up: the sheet rises halfway, with « Prise de vue », « Appareil
@@ -2983,6 +3028,15 @@ panel to the next photo, as in Photos.
    modifié le », and no camera row.
 5. A video: date, weight, folder, name; no network read beyond the playback.
 6. Swipe down: the photo still closes towards its thumbnail, as before.
+7. An iPhone photo taken with location on: « Lieu » under « Prise de vue », first the
+   coordinates, then within a second a name such as « Le Marais, Paris », and a small map with
+   a pin. Page away and back: the name is there at once (cache).
+8. A scan or a screenshot: no « Lieu » row and no map.
+9. Airplane mode, a photo never named before: the coordinates stay. Back online, reopen the
+   panel: the name comes.
+10. Tap the small map: Keo's map opens on that spot; close it, the panel is still there.
+11. Page quickly through twenty geotagged photos with the panel open: no error, names arrive
+    one after the other, and the photo shown gets the right one.
 
 ## The full-screen action bar
 

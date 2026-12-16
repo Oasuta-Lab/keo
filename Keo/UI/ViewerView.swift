@@ -1,5 +1,6 @@
 import AVKit
 import Combine
+import MapKit
 import QuickLook
 import SwiftUI
 
@@ -641,9 +642,15 @@ private struct InfoPanel: View {
     @Binding var details: [Item.ID: PhotoDetails]
 
     @State private var reading = false
+    @State private var place: PlaceName.Lookup?
+    @State private var mapping: PlacesRequest?
+
+    private var position: PhotoFacts.Position? {
+        PhotoFacts.position(of: item, details: details[item.id])
+    }
 
     private var lines: [PhotoFacts.Line] {
-        PhotoFacts.lines(for: item, capture: capture, details: details[item.id])
+        PhotoFacts.lines(for: item, capture: capture, details: details[item.id], place: place)
     }
 
     var body: some View {
@@ -651,19 +658,24 @@ private struct InfoPanel: View {
             List {
                 ForEach(lines) { line in
                     VStack(alignment: .leading, spacing: 2) {
+                        // Told apart by weight, not by grey: the sheet is glass over the
+                        // photo, and Muted measured 2:1 on it in the simulator.
                         Text(line.label)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.muted)
+                            .font(.footnote.weight(.semibold))
                         Text(line.value)
                             .textSelection(.enabled)
                     }
                     .accessibilityElement(children: .combine)
+                    if line.id == PhotoFacts.placeLabel, let position {
+                        PlaceThumbnail(position: position) {
+                            mapping = PlacesRequest(focus: position)
+                        }
+                    }
                 }
                 if reading {
                     HStack(spacing: 8) {
                         ProgressView()
                         Text("Lecture des métadonnées…")
-                            .foregroundStyle(Theme.muted)
                     }
                 }
             }
@@ -679,6 +691,63 @@ private struct InfoPanel: View {
                   let read = PhotoDetails.read(prefix: head) else { return }
             details[item.id] = read
         }
+        .task(id: position) { await name(position) }
+        // A cover over the sheet: the map is the root of its own stack and declares its own
+        // destinations, so nothing is declared here (CLAUDE.md §5).
+        .fullScreenCover(item: $mapping) { request in
+            PlacesMapView(client: client, focus: request.focus)
+        }
+    }
+
+    /// The cache first, so a spot already named paints at once; the geocoder only when it
+    /// has never been asked, and the coordinates stand in until it answers.
+    private func name(_ position: PhotoFacts.Position?) async {
+        place = nil
+        guard let position else { return }
+        if let known = await PlaceNamer.shared.remembered(latitude: position.latitude,
+                                                          longitude: position.longitude) {
+            place = known
+            return
+        }
+        let found = await PlaceNamer.shared.name(latitude: position.latitude,
+                                                 longitude: position.longitude)
+        guard !Task.isCancelled else { return }
+        place = found
+    }
+}
+
+/// The spot on a small map that does not move: a picture of where, and a door to Keo's map.
+private struct PlaceThumbnail: View {
+    let position: PhotoFacts.Position
+    let open: () -> Void
+
+    private var coordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: position.latitude, longitude: position.longitude)
+    }
+
+    var body: some View {
+        Map(initialPosition: .region(MKCoordinateRegion(center: coordinate,
+                                                        latitudinalMeters: 1500,
+                                                        longitudinalMeters: 1500)),
+            interactionModes: []) {
+            Marker("", coordinate: coordinate)
+        }
+        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        .allowsHitTesting(false)
+        // The button lies over the map rather than wrapping it: a map as a button's label never
+        // got the tap on the simulator, MapKit's own view sat in front of it.
+        .overlay {
+            Button(action: open) {
+                Color.clear.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Voir sur la carte de Keo")
+        }
+        .frame(height: 150)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        // A new photo elsewhere draws a new map: `initialPosition` is only read once.
+        .id(position)
+        .listRowSeparator(.hidden, edges: .top)
     }
 }
 

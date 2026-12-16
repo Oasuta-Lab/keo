@@ -166,6 +166,13 @@ actor IndexStore {
     CREATE INDEX IF NOT EXISTS file_by_identity ON file(name, size);
     CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v);
 
+    -- Names the geocoder gave, by rounded position (`PlaceName.Key`). A NULL name is an
+    -- answer too — nothing there has a name — and is kept so it is not asked again.
+    CREATE TABLE IF NOT EXISTS place_name (
+      spot  TEXT PRIMARY KEY,
+      name  TEXT
+    ) WITHOUT ROWID;
+
     -- Favourites, shortcuts and collections are keyed on the path itself rather than on a
     -- folder row. They must outlive the index: a sweep, a rebuild, or a folder that vanishes
     -- for an evening must never take someone's favourites with it.
@@ -835,6 +842,28 @@ actor IndexStore {
             found.append(PlacedPhoto(item: item, latitude: latitude, longitude: longitude))
         }
         return found
+    }
+
+    /// `nil` when the spot was never asked; `.some(nil)` when it was, and has no name.
+    func placeName(_ spot: String) throws -> String?? {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("SELECT name FROM place_name WHERE spot = ?", into: &statement)
+        bind(statement, 1, spot)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        guard let raw = sqlite3_column_text(statement, 0) else { return .some(nil) }
+        return .some(String(cString: raw))
+    }
+
+    func notePlaceName(_ spot: String, name: String?) throws {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("INSERT OR REPLACE INTO place_name (spot, name) VALUES (?, ?)", into: &statement)
+        bind(statement, 1, spot)
+        if let name { bind(statement, 2, name) } else { sqlite3_bind_null(statement, 2) }
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw Failure.write(message) }
     }
 
     func placedCount() throws -> Int {
