@@ -170,18 +170,26 @@ Mascot and logos come from `../keo assets`. Only what is used is copied into
   variant does not fit here. The same script outputs `MarkGlyph.imageset` from
   `keo-glyph.svg`: the mark redrawn for the size of a tab. See `Design/icon/README.md`,
   which is the reference for everything that touches the icon.
-- **`AccentColor`** ← `#e9a178`, the brand's peach, **a single value for both
-  appearances**. It tints the whole app: buttons, folders, the timeline rail.
+- **`AccentColor`** ← `#e9a178`, the brand's peach, **in dark**; `#a54209`, the same hue
+  taken deeper, **in light**. It tints the whole app: buttons, folders, the timeline rail.
 
-  Worth knowing before touching it: this peach gives **2.14:1 on white**, below the 3.0
-  threshold that applies even to an icon. It is a brand choice the owner stands behind, not
-  an oversight. It has a consequence no `grep` shows: iOS paints **every unstyled `Button`**
-  in the tint, "Plus tard" (later), bar buttons, alert buttons, and in the light appearance
-  they are therefore faint. Whatever genuinely carries information is doubled elsewhere: a
-  gauge has its figures above it, an icon has its label beside it, a warning has its symbol.
-- **`OnAccent`** ← `#1C1C1E`, also a single value. It is the ink laid **on** the tint: the
-  label of a prominent button, an active filter chip, a selection tick. SwiftUI would
-  otherwise pick white, assuming a dark fill; on the peach that drops to 2.14:1. Here: 7.97:1.
+  The peach alone gave **2.14:1 on white**. It has a consequence no `grep` shows: iOS paints
+  **every unstyled `Button`** in the tint — "Plus tard", bar buttons, alert buttons, links —
+  so in light they were all faint. The deeper orange reads at 6.2:1 on white and 4.9:1 on
+  the grey of a bordered button or a sheet's glass (`#e5e5ea`); the peach stays where it
+  always read, at 9.8:1 on black. Going back to
+  the peach in light is a matter of deleting the light entry of the colour set, and
+  `checkKeoColoursRead` will say what that costs.
+- **`OnAccent`** ← white in light, `#1C1C1E` in dark. It is the ink laid **on** the tint: the
+  label of a prominent button, an active filter chip, a selection tick, a counter — and it
+  must be set by hand on every `.borderedProminent`, which otherwise draws white, 2.1:1 on the
+  peach. Each pair is above 4.5:1 (6.2:1 and 8.0:1).
+- **`Warning`** ← `#9c4e00` in light, `#ff9f0a` in dark: `Theme.warning`, formerly
+  `Color.orange`, which gave 2.2:1 on white for what is mostly small text.
+- **`Muted`** ← `#636366` / `#98989f`, and `#48484a` / `#c7c7cc` under Increase Contrast:
+  `Theme.muted`, the grey of every date, count, size and explanation. The system's
+  `.secondary` gives 3.4:1 on white; this one at least 4.5:1 on every surface it lands on.
+  `.secondary` stays only where the words say nothing new — see "Contrast and legibility".
 - **`ChartPhotos` / `ChartVideos`** do not follow the brand, and that is deliberate: they are
   categorical data colours, which must be told apart from each other **and** hold up on the
   background. They went through a validator (lightness band, chroma floor, colour-blind
@@ -3311,6 +3319,78 @@ end-of-walk verdict with all its counters.
 That is what showed, in black and white, that a resumption visited two folders and declared
 itself finished. **Do not change the indexing lifecycle on the strength of reasoning: hook up
 the console first.**
+
+## Contrast and legibility
+
+Every screen went through the simulator in light and dark, at the default text size and at
+AX3, against the fake Freebox, before and after (OAS-57). Contrast was measured on the
+screenshots: Vision finds the line, the ratio is the WCAG one between the ground around it and
+the pixel of the glyph furthest from it. The pass changes colours and a few layouts that broke
+at AX3; it redraws nothing.
+
+**One cause, three colours.** Nearly every failure came from three values: the peach as text
+on light grounds (1.6 to 2.1:1), `Color.orange` for warnings (2.3:1), and the system's
+`.secondary` (3.3 to 3.4:1), which Keo used for nearly all its metadata. They are now
+`AccentColor` with a light variant, `Warning` and `Muted` in the catalog (see "Identity"), and
+`checkKeoColoursRead` (`Tests/legibility.swift`) reads the catalog and holds each to 4.5:1 on
+every surface of its appearance — white, the grouped grey, the bordered grey in light; black
+and the two raised greys in dark. `Contrast` (`Keo/Media/`) is the arithmetic.
+
+**What stays `.secondary`, on purpose.** The undo banner's glyph, beside words that already
+say it; the distances on the duel's calibration screen, which exists in debug only. The system
+draws its own grey where Keo has no hand: an alert's message (3.3:1 in both appearances) and
+the placeholder iOS puts in a search field.
+
+**What broke at AX3, and what changed.**
+
+- The viewer's five glyphs grew past their 48 pt slots and ran into one another. They stop
+  growing at xxxLarge, as the system's bars do, and show the large content viewer on a long
+  press.
+- A grid's section header ran under the timeline's year pill (« Décembre 2016 » over
+  « 2016 »). The header keeps the pill's width free, up to AX1 where the pill stops growing.
+- Sorting: « Toutes le… » between the close button and « Terminer », and « Suppri-mer » broken
+  inside the word. The title takes two lines; a button's word never breaks.
+- « Revoir un autre jour »: the title and its two buttons overlapped on one line. The title
+  goes above them when they do not fit, and the sheet can grow to full height.
+- A folder card cut its weight and period (« 408,1 Mo ·… »): two lines now.
+
+**The status bar over the front page** is forced light while the photograph is under it
+(`FrontPage.statusBarOnPhoto`, checked in `Tests/une.swift`). In the simulator, iOS 27 already
+drew it white over the three photos tried once their veil was measured; forcing it covers the
+moment before the veil and whatever the device decides.
+
+**VoiceOver.** No icon-only button without a label was found, bar one: the Indexation
+screen's « … » menu now says « Options de l'indexation ».
+
+| Screen | Text | Light, before | Light, after | Dark, before | Dark, after |
+|---|---|---|---|---|---|
+| Home | « 61,2 Mo · 2025 » (pinned card) | 1.70 | 4.86 | 2.45 | 6.13 |
+| Home | « 27 éléments » | 3.30 | 4.86 | 6.03 | 6.13 |
+| Home | « Une notification à 9 h… » | 3.44 | 5.99 | 6.36 | 7.33 |
+| Home, Library | « Vérifié il y a 22 h », « 1,22 To sur 2 To » | 3.30 | 5.30 | 6.27 | 6.69 |
+| Statistics | « Statistiques calculées… » (warning) | 2.31 | 5.99 | 6.24 | 6.78 |
+| Statistics | « Continuer l'indexation… » (tint) | 2.14 | 6.21 | 6.53 | 6.53 |
+| Statistics | « 105 photos » (row value) | 3.44 | 5.99 | 5.29 | 4.86 |
+| Statistics | section footer | 3.29 | 5.37 | 5.94 | 5.94 |
+| Indexation | « Lancer l'indexation » (tint) | 2.14 | 6.21 | 7.97 | 7.97 |
+| Indexation | « Dernier passage complet… » | 4.00 | 5.99 | 5.20 | 5.94 |
+| Search | « Analyser le NAS » (bordered) | 1.76 | 5.12 | 7.07 | 7.07 |
+| Search | « Période » (chip) | 1.88 | 4.72 | 7.65 | 7.65 |
+| Search | « La recherche porte… » | 3.44 | 5.99 | 6.36 | 7.33 |
+| Another day | « Annuler » (sheet) | 1.63 | 4.73 | 6.97 | 6.97 |
+| Another day | « Aujourd'hui » | 1.71 | 4.97 | 7.63 | 7.63 |
+| Collections | « 8 éléments » | 3.44 | 5.99 | 5.94 | 5.94 |
+| Grid | breadcrumb « Photos » | 3.39 | 5.62 | 6.32 | 6.49 |
+| Duel, sorting (always dark) | « Fermer » (prominent button) | — | — | 2.14 | 7.97 |
+| Sign out (alert) | message, drawn by iOS | 3.36 | 3.33 | 3.30 | 3.34 |
+
+### Checking by hand, on the device
+
+1. Light appearance: links, toolbar buttons and alert buttons are a deep orange, readable on
+   white and on the grey of a sheet; dark appearance: the peach, unchanged.
+2. Settings › Accessibility › Display › Increase Contrast: dates and counts darken further.
+3. AX3: the viewer's bar, a grid's section headers, sorting, « Revoir un autre jour ».
+4. A bright front-page photo, light appearance: the clock is white.
 
 ## Touch, haptics and VoiceOver
 

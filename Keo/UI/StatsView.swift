@@ -92,6 +92,7 @@ struct StatsView: View {
             Text("Tout ce qui suit ne porte que sur cette part de la bibliothèque. "
                + "Les dossiers jamais parcourus n'y comptent pour rien — ni en nombre, "
                + "ni en poids.")
+                .foregroundStyle(Theme.muted)
         }
     }
 
@@ -102,13 +103,13 @@ struct StatsView: View {
         Section {
             if stats.years.isEmpty {
                 Text("Aucune date de prise de vue connue pour l'instant.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             } else {
                 chart(stats.years)
                 ForEach(stats.years.reversed()) { tally in
                     row { open(year: tally.year) } label: {
                         LabeledContent(String(tally.year)) {
-                            Text(detail(tally)).monospacedDigit()
+                            Text(detail(tally)).monospacedDigit().foregroundStyle(Theme.muted)
                         }
                     }
                 }
@@ -125,7 +126,7 @@ struct StatsView: View {
             if stats.datelessRead > 0 {
                 row { openDateless() } label: {
                     LabeledContent("Sans date de prise de vue") {
-                        Text(stats.datelessRead, format: .number).monospacedDigit()
+                        Text(stats.datelessRead, format: .number).monospacedDigit().foregroundStyle(Theme.muted)
                     }
                 }
             }
@@ -148,6 +149,7 @@ struct StatsView: View {
                    + "ces photos en ont peut-être une, personne n'a encore regardé. "
                    + "Les additionner ne voudrait rien dire.")
             }
+            .foregroundStyle(Theme.muted)
         }
     }
 
@@ -225,6 +227,7 @@ struct StatsView: View {
                        + "ci-dessus additionne tout ce qu'un listing a montré, lu ou non. "
                        + "Les deux sont vraies et ne tombent pas sur le même octet.")
                 }
+                .foregroundStyle(Theme.muted)
             }
         }
     }
@@ -237,7 +240,7 @@ struct StatsView: View {
                 if subtree.media > 0 {
                     Text(Undoer.count(subtree.media, "élément", "éléments"))
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
             }
             GeometryReader { geometry in
@@ -254,7 +257,7 @@ struct StatsView: View {
             // figure is a floor. Said in the text, it survives being read in greyscale.
             Text(subtree.unweighed > 0 ? "≈ " + subtree.weight : subtree.weight)
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(subtree.unweighed > 0 ? Theme.warning : Color.secondary)
+                .foregroundStyle(subtree.unweighed > 0 ? Theme.warning : Theme.muted)
         }
         .padding(.vertical, 2)
     }
@@ -275,7 +278,7 @@ struct StatsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(group.name).font(.subheadline).lineLimit(1)
                                 .truncationMode(.middle)
-                            Text(group.detail).font(.caption).foregroundStyle(.secondary)
+                            Text(group.detail).font(.caption).foregroundStyle(Theme.muted)
                         }
                     }
                 }
@@ -288,6 +291,7 @@ struct StatsView: View {
                    + "récupérables.\n\nMême nom et même taille, ce n'est pas une empreinte : "
                    + "deux fichiers différents peuvent coïncider. Ce que tu écartes va dans la "
                    + "pile « À supprimer », puis dans la Corbeille Keo : rien n'est effacé.")
+                    .foregroundStyle(Theme.muted)
             }
         }
     }
@@ -306,7 +310,7 @@ struct StatsView: View {
                             Text(item.size.formatted(.byteCount(style: .file))
                                + " · " + (item.path as NSString).deletingLastPathComponent)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.muted)
                                 .lineLimit(1)
                                 .truncationMode(.head)
                         }
@@ -325,7 +329,7 @@ struct StatsView: View {
                 ForEach(stats.busiestDays) { day in
                     row { open(day: day.day, title: label(day.day)) } label: {
                         LabeledContent(label(day.day)) {
-                            Text(day.count, format: .number).monospacedDigit()
+                            Text(day.count, format: .number).monospacedDigit().foregroundStyle(Theme.muted)
                         }
                     }
                 }
@@ -345,7 +349,7 @@ struct StatsView: View {
             Section {
                 row { push(.results(title: "Ce jour-là", items: stats.onThisDay)) } label: {
                     LabeledContent("Les années précédentes") {
-                        Text(stats.onThisDay.count, format: .number).monospacedDigit()
+                        Text(stats.onThisDay.count, format: .number).monospacedDigit().foregroundStyle(Theme.muted)
                     }
                 }
             } header: {
@@ -353,6 +357,7 @@ struct StatsView: View {
             } footer: {
                 Text("Photos et vidéos prises un \(Date().formatted(.dateTime.day().month(.wide))), "
                    + "les autres années.")
+                    .foregroundStyle(Theme.muted)
             }
         }
     }

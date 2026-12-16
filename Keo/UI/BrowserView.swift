@@ -630,7 +630,7 @@ struct BrowserView: View {
                                 .font(.footnote)
                                 .lineLimit(1)
                                 .buttonStyle(.plain)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.muted)
                                 // Same remedy as `Chip` and `GridChip`: the hit shape reaches
                                 // 44 pt, and the negative padding hands the extra height back
                                 // to layout so the 34 pt bar does not grow.
@@ -666,7 +666,7 @@ struct BrowserView: View {
                         .font(.footnote.weight(.medium))
                     Text("Supprimés, ou sur un dossier pas encore indexé")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
                 Spacer()
                 Button("Retirer") { dropMissing() }
@@ -717,7 +717,8 @@ struct BrowserView: View {
                                        + "consultable — ce dossier-ci n'a simplement jamais été "
                                        + "vu.\n\n" + error
                                        : "L'index local n'a pas pu être lu. La Freebox n'y est "
-                                       + "pour rien.\n\n" + error))
+                                       + "pour rien.\n\n" + error)
+                                       .foregroundStyle(Theme.muted))
         } else if contents.isEmpty {
             if source == .favourites, sync.status == .recovering {
                 // Empty because nothing has arrived yet, not because there is nothing.
@@ -732,6 +733,7 @@ struct BrowserView: View {
                         Label("Aucun favori pour l'instant", systemImage: "heart")
                     } description: {
                         Text("Un cœur en plein écran, et la photo t'attendra ici.")
+                            .foregroundStyle(Theme.muted)
                     }
                 case .collection:
                     ContentUnavailableView {
@@ -739,6 +741,7 @@ struct BrowserView: View {
                     } description: {
                         Text("Ajoute des photos depuis la grille ou le plein écran : "
                            + "sélection, puis Collection.")
+                            .foregroundStyle(Theme.muted)
                     }
                 case .discards:
                     ContentUnavailableView {
@@ -747,6 +750,7 @@ struct BrowserView: View {
                         Text("Ce que tu mets de côté avec « Supprimer » attend ici. "
                            + "Rien ne bouge sur le NAS avant « Déplacer dans la "
                            + "corbeille ».")
+                            .foregroundStyle(Theme.muted)
                     }
                 case .results, .memories:
                     ContentUnavailableView("Rien trouvé", systemImage: "magnifyingglass")
@@ -1126,6 +1130,10 @@ struct BrowserView: View {
 
 private struct SectionHeader: View {
     let section: MediaSection
+    /// The rail draws its year pill over the trailing end of this bar. At the largest text
+    /// sizes « Décembre 2016 » ran under « 2016 »; the pill stops growing at AX1, so the room
+    /// kept for it stops there too.
+    @ScaledMetric(relativeTo: .caption2) private var railPill: CGFloat = 76
 
     var body: some View {
         // Count sits next to the title, not on the trailing edge: that side belongs to the
@@ -1136,10 +1144,11 @@ private struct SectionHeader: View {
             Text("\(section.items.count)")
                 .font(.caption)
                 .fontDesign(.rounded)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 16)
+        .padding(.trailing, min(railPill, 100))
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.bar)
@@ -1283,7 +1292,7 @@ private struct Row: View {
                 if let detail {
                     Text(detail)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                 }
             }

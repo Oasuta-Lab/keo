@@ -73,6 +73,7 @@ struct IndexingView: View {
                     .disabled(indexer.state.isRunning && !indexer.isStalled)
                 } label: {
                     Image(systemName: "ellipsis.circle")
+                        .accessibilityLabel("Options de l'indexation")
                 }
             }
             if standalone {
@@ -110,13 +111,13 @@ struct IndexingView: View {
                 // closed yet. The count is all that is honestly known.
                 Label("\(knownCount.formatted()) fichiers indexés",
                       systemImage: "checkmark.circle")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             } else {
                 VStack(spacing: 10) {
                     CageMark.Filled(height: 52, opacity: 0.8).foregroundStyle(.tint)
                     Text("Pas encore commencée")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
@@ -139,12 +140,12 @@ struct IndexingView: View {
                 ProgressView(value: progress.folderFraction)
                 Text("\(progress.folderDone.formatted()) / \(progress.folderTotal.formatted()) dans ce dossier")
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             } else {
                 ProgressView()
                 Text("Lecture du dossier…")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
         }
         .padding(.vertical, 4)
@@ -158,11 +159,11 @@ struct IndexingView: View {
             Text("Dernier passage complet : "
                + pass.finishedAt.formatted(date: .abbreviated, time: .shortened))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
             ForEach(pass.summary.details, id: \.self) { line in
                 Text(line)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
         }
         .padding(.vertical, 2)
@@ -185,7 +186,7 @@ struct IndexingView: View {
                             unreadable: progress.unreadable).details, id: \.self) { line in
             Text(line)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
         }
     }
 
@@ -308,7 +309,7 @@ struct IndexingView: View {
                        + "cet écran est ouvert, l'écran ne s'éteint pas.")
                 }
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
                 .padding(.vertical, 4)
             }
         }
@@ -395,7 +396,7 @@ struct IndexingChip: View {
                 .controlSize(.mini)
             Text("Indexation · " + Undoer.count(pending, "restante", "restantes"))
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
         }
     }
 }
@@ -422,7 +423,7 @@ private struct ProblemList: View {
                             .font(.subheadline.weight(.medium))
                         Text((problem.path as NSString).deletingLastPathComponent)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                             .lineLimit(1)
                             .truncationMode(.head)
                         Text(problem.reason)
@@ -432,12 +433,15 @@ private struct ProblemList: View {
                     .padding(.vertical, 2)
                 }
             } footer: {
-                if total > problems.count {
-                    Text("\(total.formatted()) au total, les \(problems.count) premiers sont "
-                       + "listés ici.\n\n" + footer)
-                } else {
-                    Text(footer)
+                Group {
+                    if total > problems.count {
+                        Text("\(total.formatted()) au total, les \(problems.count) premiers sont "
+                           + "listés ici.\n\n" + footer)
+                    } else {
+                        Text(footer)
+                    }
                 }
+                .foregroundStyle(Theme.muted)
             }
         }
         .navigationTitle(title)

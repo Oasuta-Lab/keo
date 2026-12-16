@@ -153,7 +153,7 @@ struct DuelView: View {
                + "ou après, pour savoir lesquelles se ressemblent. Rien ne quitte le téléphone, "
                + "et ce qui est calculé est gardé.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
             Spacer()
@@ -187,10 +187,10 @@ struct DuelView: View {
                             .font(.headline)
                         Text(breakdown(duel.groups))
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                     }
                     ForEach(notes(duel), id: \.self) { line in
-                        Text(line).font(.footnote).foregroundStyle(.secondary)
+                        Text(line).font(.footnote).foregroundStyle(Theme.muted)
                     }
                     Text(videos
                          ? "Deux copies côte à côte, avec leur dossier, leur date et leur durée : tu "
@@ -201,7 +201,7 @@ struct DuelView: View {
                            + "est une suggestion, rien n'est choisi pour toi, et ce que tu écartes va "
                            + "dans la pile « À supprimer ».")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
@@ -221,6 +221,7 @@ struct DuelView: View {
                 if duel.groups.isEmpty {
                     Button("Fermer") { dismiss() }
                         .buttonStyle(.borderedProminent)
+                        .foregroundStyle(Color("OnAccent"))
                 } else {
                     Button {
                         phase = .comparing
@@ -229,6 +230,7 @@ struct DuelView: View {
                         Text("Commencer").frame(maxWidth: .infinity, minHeight: 32)
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(Color("OnAccent"))
                     .padding(.horizontal, 16)
                 }
             }
@@ -296,7 +298,7 @@ struct DuelView: View {
             if duel.decisions.isEmpty, let preamble = duel.preamble() {
                 Text(preamble)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
                     .padding(.bottom, 6)
@@ -344,7 +346,7 @@ struct DuelView: View {
                 Text(duel.current?.group.title ?? request.title).font(.headline).lineLimit(1)
                 Text(duel.progressLabel())
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .accessibilityLabel("Groupe " + duel.progressLabel())
             }
             Spacer()
@@ -421,7 +423,7 @@ struct DuelView: View {
             }
         }
         .font(.caption2)
-        .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.muted)
     }
 
     private static func moment(_ date: Date) -> String {
@@ -458,7 +460,7 @@ struct DuelView: View {
             }
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Theme.muted)
         .multilineTextAlignment(.center)
         .padding(.horizontal, 16)
         .padding(.top, 4)
@@ -763,7 +765,7 @@ private struct DuelVideo: View {
                     DuelPhoto(item: item, client: client, full: false, reachable: false)
                     Text("La lecture se fait à la maison, sur le réseau de la Freebox.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
             } else if let failure {
                 ContentUnavailableView("Lecture impossible", systemImage: "play.slash",
@@ -816,13 +818,13 @@ struct SimilarReview: View {
                         Text(Plural.count(groups.count, "groupe de photos similaires", "groupes de photos similaires")
                              + " · " + Plural.count(misses.count, "paire juste au-dessus", "paires juste au-dessus"))
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                         Text("Sous le seuil, deux voisines prises à moins d'une minute d'écart vont "
                            + "dans le même groupe. 0,50 vient d'un seul dossier : regarde si les "
                            + "groupes ressemblent à « la même scène ». Les jumeaux et les copies "
                            + "ne dépendent pas du seuil.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                         if threshold != SimilarGroups.threshold {
                             Button("Revenir à " + SimilarGroups.threshold.formatted(.number.precision(.fractionLength(2)))) {
                                 threshold = SimilarGroups.threshold
@@ -836,7 +838,7 @@ struct SimilarReview: View {
                         strip(group.members, distances: distances(in: group))
                     }
                     if groups.count > Self.shown {
-                        Text("… et \(groups.count - Self.shown) autres").foregroundStyle(.secondary)
+                        Text("… et \(groups.count - Self.shown) autres").foregroundStyle(Theme.muted)
                     }
                 }
                 Section("Juste au-dessus du seuil") {

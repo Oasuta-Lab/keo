@@ -28,7 +28,7 @@ struct IndexingInvitation: View {
                        + "même date — le tri par date et la timeline ne servent alors à rien.\n\n"
                        + "Keo peut parcourir ta bibliothèque une fois pour en construire son "
                        + "propre index.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
 
                     VStack(alignment: .leading, spacing: 14) {
                         point("photo.badge.checkmark",
@@ -50,7 +50,7 @@ struct IndexingInvitation: View {
                     Text("Tu peux parcourir tes dossiers sans rien lancer — seules les "
                        + "fonctions liées aux dates resteront en sommeil.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
@@ -64,9 +64,9 @@ struct IndexingInvitation: View {
                         Text("Lancer l'indexation")
                             .frame(maxWidth: .infinity)
                     }
-                    // The label colour SwiftUI picks for a prominent button assumes a
-                    // dark fill. Keo's accent is a pale peach in both appearances, where white
-                    // on it falls to 2.1:1 — `OnAccent` flips with the appearance.
+                    // The label colour SwiftUI picks for a prominent button is white, made for a
+                    // dark fill. On the peach of the dark appearance white falls to 2.1:1 —
+                    // `OnAccent` flips with the appearance.
                     .buttonStyle(.borderedProminent)
                     .foregroundStyle(Color("OnAccent"))
                     .controlSize(.large)

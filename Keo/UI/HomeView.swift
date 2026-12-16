@@ -102,6 +102,8 @@ struct HomeView: View {
     @State private var viewport: CGFloat = 0
     /// The page runs under the status bar; what it covers, so the headers can clear it.
     @State private var statusBar: CGFloat = 0
+    /// Light status bar while the photograph is under it — see `FrontPage.statusBarOnPhoto`.
+    @State private var statusBarOnPhoto = false
     /// The mark stands in for a letter of the wordmark, which grows with the text: a mark that
     /// stayed at 24 pt ended smaller than the « eo » beside it.
     @ScaledMetric(relativeTo: .largeTitle) private var markHeight: CGFloat = 24
@@ -191,6 +193,14 @@ struct HomeView: View {
         // two headers puts back the inset itself. Read outside: inside, there is none left.
         .ignoresSafeArea(edges: .top)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { statusBar = $0 }
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            FrontPage.statusBarOnPhoto(lead, photoHeight: heroSize.height, statusBar: statusBar,
+                                       scrolled: geometry.contentOffset.y + geometry.contentInsets.top)
+        } action: { _, onPhoto in
+            statusBarOnPhoto = onPhoto
+        }
+        // The bar is hidden, but its scheme is still what the status bar follows.
+        .toolbarColorScheme(statusBarOnPhoto ? .dark : nil, for: .navigationBar)
         // Drawn in the content rather than as a navigation title: a large title renders on
         // its own line below the bar, so the logo could only ever sit above the word, never
         // beside it.
@@ -304,7 +314,7 @@ struct HomeView: View {
             if summary?.isEmpty == false {
                 Text(nothingLine)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                 if shownDay != nil { backToToday(onPhoto: false) }
             }
         }
@@ -326,7 +336,7 @@ struct HomeView: View {
                     .tracking(1)
                     .textCase(.uppercase)
                     .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(FrontPage.Ink.date.opacity))
-                                             : AnyShapeStyle(.secondary))
+                                             : AnyShapeStyle(Theme.muted))
                     .fixedSize(horizontal: false, vertical: true)
                 logotype
                     .foregroundStyle(onPhoto ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
@@ -735,7 +745,7 @@ struct HomeView: View {
                         .font(.subheadline.weight(.semibold))
                     Text("Une notification à 9 h les jours où il y a des souvenirs")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
                 Spacer(minLength: 0)
             }
@@ -834,7 +844,7 @@ struct HomeView: View {
         } else if summary?.isEmpty == false {
             Text("Épingle un dossier — appui long dans Parcourir — pour le garder ici.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
         }
     }
 
@@ -1285,7 +1295,7 @@ private struct LibraryRow: View {
         if let detail {
             Text(detail)
                 .font(.subheadline)
-                .foregroundStyle(warning ? AnyShapeStyle(Theme.warning) : AnyShapeStyle(.secondary))
+                .foregroundStyle(warning ? AnyShapeStyle(Theme.warning) : AnyShapeStyle(Theme.muted))
         }
     }
 
@@ -1398,14 +1408,14 @@ private struct WelcomeCard: View {
                + "son index : les vraies dates de prise de vue, la timeline, la recherche — "
                + "tout ce qui marche ensuite même sans la box.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
 
             if reachable {
                 Button("Lancer la première lecture", action: start)
-                    // The label colour SwiftUI picks for a prominent button assumes a
-                    // dark fill. Keo's accent is a pale peach in both appearances, where white
-                    // on it falls to 2.1:1 — `OnAccent` flips with the appearance.
+                    // The label colour SwiftUI picks for a prominent button is white, made for a
+                    // dark fill. On the peach of the dark appearance white falls to 2.1:1 —
+                    // `OnAccent` flips with the appearance.
                     .buttonStyle(.borderedProminent)
                     .foregroundStyle(Color("OnAccent"))
                     .controlSize(.large)
@@ -1414,7 +1424,7 @@ private struct WelcomeCard: View {
                 Text("La Freebox est injoignable — Keo lira ta bibliothèque dès qu'il la "
                    + "retrouvera.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.center)
             }
         }
@@ -1443,16 +1453,24 @@ private struct DayPicker: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack {
-                Button("Annuler") { dismiss() }
-                Spacer()
-                Text("Revoir un autre jour").font(.headline)
-                Spacer()
-                Button("Afficher") {
-                    choose(day)
-                    dismiss()
+            // At the largest sizes the three ran over one another on one line: the title
+            // then takes a line of its own above the two buttons.
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    cancel
+                    Spacer()
+                    title
+                    Spacer()
+                    show
                 }
-                .fontWeight(.semibold)
+                VStack(spacing: 8) {
+                    title
+                    HStack {
+                        cancel
+                        Spacer()
+                        show
+                    }
+                }
             }
             HStack(spacing: 0) {
                 Picker("Jour", selection: Binding(get: { day.day },
@@ -1475,7 +1493,23 @@ private struct DayPicker: View {
             }
         }
         .padding(20)
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    private var title: some View {
+        Text("Revoir un autre jour").font(.headline).multilineTextAlignment(.center)
+    }
+
+    private var cancel: some View {
+        Button("Annuler") { dismiss() }
+    }
+
+    private var show: some View {
+        Button("Afficher") {
+            choose(day)
+            dismiss()
+        }
+        .fontWeight(.semibold)
     }
 }

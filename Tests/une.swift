@@ -82,6 +82,25 @@ func checkFrontPage() {
     print("ok — la une de l'accueil (années, dernier moment, préfixes, dates)")
 }
 
+// The clock over the front page: light while the photograph is under it, the system's after.
+func checkStatusBarOnPhoto() {
+    let moment = FrontPage.Moment(cover: onDay("2026-11-29", "IMG_0001.JPG"), path: "/NAS/Photos/11 Forêt",
+                                  name: "11 Forêt", title: "Forêt")
+    for lead in [FrontPage.Lead.memories, .moment(moment)] {
+        assert(FrontPage.statusBarOnPhoto(lead, photoHeight: 547, statusBar: 62, scrolled: 0),
+               "en haut de page, l'heure est posée sur la photo : \(lead)")
+        assert(FrontPage.statusBarOnPhoto(lead, photoHeight: 547, statusBar: 62, scrolled: 484),
+               "à un point du bas de la photo, l'heure est encore dessus")
+        assert(!FrontPage.statusBarOnPhoto(lead, photoHeight: 547, statusBar: 62, scrolled: 485),
+               "la photo est passée sous la barre : la page reprend la main")
+    }
+    assert(!FrontPage.statusBarOnPhoto(.plain, photoHeight: 547, statusBar: 62, scrolled: 0),
+           "sans photo, l'heure suit l'apparence")
+    assert(!FrontPage.statusBarOnPhoto(.memories, photoHeight: 0, statusBar: 62, scrolled: 0),
+           "photo pas encore mesurée : rien n'est encore dessous")
+    print("ok — l'heure claire sur la photo de la une")
+}
+
 // The year chips' contour, as the carousel turns.
 func checkYearTurn() {
     // The years already shown keep a full contour, the one on screen fills, the rest have none.

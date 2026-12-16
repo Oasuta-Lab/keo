@@ -18,7 +18,7 @@ struct ConnectView: View {
             VStack(spacing: 8) {
                 Text("Keo").font(.wordmark(size: 32))
                 Text("Tes photos et vidéos, depuis la Freebox.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
 
             switch store.phase {
@@ -30,7 +30,7 @@ struct ConnectView: View {
                         .multilineTextAlignment(.center)
                     Text("Le message s'affiche sur la face avant du Freebox Server.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                         .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 32)
@@ -49,9 +49,9 @@ struct ConnectView: View {
                     Button("Associer à la Freebox") {
                         Task { await store.pair() }
                     }
-                    // The label colour SwiftUI picks for a prominent button assumes a
-                    // dark fill. Keo's accent is a pale peach in both appearances, where white
-                    // on it falls to 2.1:1 — `OnAccent` flips with the appearance.
+                    // The label colour SwiftUI picks for a prominent button is white, made for a
+                    // dark fill. On the peach of the dark appearance white falls to 2.1:1 —
+                    // `OnAccent` flips with the appearance.
                     .buttonStyle(.borderedProminent)
                     .foregroundStyle(Color("OnAccent"))
                     .controlSize(.large)
@@ -61,7 +61,7 @@ struct ConnectView: View {
                        + "n'auront pas à appuyer sur ✓. La Freebox n'en voit qu'une, elle se "
                        + "retire donc pour tous à la fois.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                         .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 32)

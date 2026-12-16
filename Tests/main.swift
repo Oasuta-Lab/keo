@@ -248,6 +248,8 @@ checkClimb()
 checkFrontPage()
 checkReadableVeil()
 checkYearTurn()
+checkKeoColoursRead()
+checkStatusBarOnPhoto()
 checkHumanDates()
 checkFilenameDates()
 
