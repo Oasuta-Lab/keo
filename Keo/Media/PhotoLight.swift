@@ -237,16 +237,52 @@ enum PhotoLight {
     /// The least opacity at which `tint`, laid over a photograph, carries every ink of the
     /// viewer's chrome. Measured over white, the brightest photo there is, so it holds over
     /// any: whatever the material under the tint has made of the picture, it is no brighter.
-    static func glass(_ tint: SIMD3<Double>, for inks: [Ink] = chrome) -> Double {
-        let white = SIMD3<Double>(1, 1, 1)
-        guard !reads(white, inks) else { return 0 }
+    /// Dark inks are measured over black instead, the darkest photo there is.
+    static func glass(_ tint: SIMD3<Double>, for inks: [Ink] = chrome,
+                      over worst: SIMD3<Double> = SIMD3(1, 1, 1)) -> Double {
+        guard !reads(worst, inks) else { return 0 }
         if !reads(tint, inks) { return 1 }
         var low = 0.0, high = 1.0
         while high - low > 0.001 {
             let mid = (low + high) / 2
-            if reads(mix(white, tint, mid), inks) { high = mid } else { low = mid }
+            if reads(mix(worst, tint, mid), inks) { high = mid } else { low = mid }
         }
         return high
+    }
+
+    // MARK: Glass over a grid
+
+    /// The opacity of the glass a grid's bars and pills are made of: the card's colour, as
+    /// little of it as keeps the page's text readable over any photograph scrolling under it.
+    /// With the fade's allowance, since the card changes colour with the light in dark.
+    static func veil(_ palette: Palette, _ appearance: Contrast.Appearance, increased: Bool) -> Double {
+        let inks = inks(appearance, increased: increased).map {
+            Ink(colour: $0.colour, opacity: $0.opacity, ratio: $0.ratio * fade)
+        }
+        return glass(palette.card, for: inks, over: worst(under: appearance))
+    }
+
+    /// The photograph text has the hardest time on: black under dark text, white under light.
+    static func worst(under appearance: Contrast.Appearance) -> SIMD3<Double> {
+        appearance == .light ? SIMD3(0, 0, 0) : SIMD3(1, 1, 1)
+    }
+
+    // MARK: The title of a page
+
+    /// The colour of a page's big title: the photograph's hue, deep in light and pale in dark,
+    /// held to the large text's floor over every ground the halos can make. The hue is read
+    /// from the middle tint, which already carries the photograph's; a grey photo gives a grey.
+    static func title(_ palette: Palette, _ appearance: Contrast.Appearance) -> SIMD3<Double> {
+        let lab = oklab(palette.middle)
+        let chroma = (lab.y * lab.y + lab.z * lab.z).squareRoot()
+        let scale = chroma > 0.002 ? 0.12 / chroma : 0
+        let wish = srgb(oklab: SIMD3(appearance == .light ? 0.42 : 0.86, lab.y * scale, lab.z * scale))
+        let ink = appearance == .light ? SIMD3<Double>(0, 0, 0) : SIMD3<Double>(1, 1, 1)
+        let grounds = [base(appearance), envelope([palette.top, palette.middle, palette.bottom], appearance)]
+        let floor = large * fade
+        return pull(wish, towards: ink) { colour in
+            grounds.allSatisfy { Contrast.ratio(colour, $0) >= floor }
+        }
     }
 
     // MARK: Cache

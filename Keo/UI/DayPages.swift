@@ -14,6 +14,12 @@ struct MemoryDay: Hashable, Sendable {
     func title(_ year: Int) -> String {
         chosen ? "\(day.label) \(year)" : "Ce jour-là en \(year)"
     }
+
+    /// The bar's title once the page carries its year in big: « Ce jour-là », or the chosen
+    /// day. The year again beside it would say the same thing twice.
+    var heading: String {
+        chosen ? day.label : "Ce jour-là"
+    }
 }
 
 /// Every year of one day, each lived in the order it happened.

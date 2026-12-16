@@ -352,9 +352,9 @@ that extracts a palette, and the viewer glows above and below the photo.
 - **Accessibility settings.** Reduce Transparency and Increase Contrast make every glass opaque
   (the cards, the viewer's capsule, buttons and bar); Increase Contrast also draws the cards'
   edge. Nothing breathes or drifts: the only motion is the fade on a change of photo.
-- **What did not change.** The other screens, the widget and the icon; no navigation
-  destination; nothing touches the NAS. On a video or a document the viewer is black, as the
-  player and Quick Look draw their own.
+- **What did not change.** The widget and the icon; no navigation destination; nothing touches
+  the NAS. On a video or a document the viewer is black, as the player and Quick Look draw
+  their own. The grids and « Ce jour-là » followed in a second step, below.
 
 To check by hand, on the device:
 
@@ -372,6 +372,53 @@ To check by hand, on the device:
 5. AX3: nothing overlaps more than before; the titles in SF Rounded wrap like the others.
 6. Out of the house, a photo whose thumbnail is not cached: the page stays on the grey light
    until the thumbnail comes, and never on a colour from another photo.
+
+**Second step: the grids and « Ce jour-là ».** Parcourir and every folder, Favoris, a
+collection, search results, the « À supprimer » pile, and the day screen take the same light.
+
+- **Where a grid's light comes from.** A folder takes its cover in the index
+  (`IndexStore.covers`, the photo its card shows in the folder above), so opening a card keeps
+  the colour it promised. Favourites, a collection, the pile and results have no cover: they
+  take the first photo at the top of the grid, which changes when that photo does. « Ce jour-là »
+  takes the year's first photo, the one its morning starts on. The light is read by
+  `PhotoLight.read`, the viewer's reading moved where both can use it: cache by path, then the
+  thumbnail, never the original. Until it comes, the plain grey light.
+- **Glass a photo scrolls under.** The breadcrumb, the « introuvables » banner, the section
+  headers, now pills (`lightPill`) rather than bars across, and the year chips are the card's
+  colour at `PhotoLight.veil`: the least opacity at which every ink of the page reads at 5:1,
+  fade allowance included, over the photograph hardest on it, black under dark text, white
+  under light. In practice about 0.92 in light, near 1 in dark: the glass is honest about what
+  text over any photo costs. No material under it: a material makes `.primary` vibrant, a
+  colour no check bounds. Opaque under Reduce Transparency and Increase Contrast, which also
+  draws the pills' edge. The folder cards in a grid are Home's glass cards (`filled: false`).
+- **Titles in SF Rounded**: the navigation title (drawn in the bar's centre, the title itself
+  kept for the back button and VoiceOver) and the section headers.
+- **« Ce jour-là »** opens on its year in big, in SF Rounded, in the photograph's hue (deep in
+  light, pale in dark, `PhotoLight.title`, held to 3.5:1 over every ground the halos make),
+  then « Samedi 16 décembre · il y a trois ans · 4 éléments » and the year chips: glass like
+  Home's, the year on screen solid. These scroll with the grid, as in the mock-up; the bar
+  says « Ce jour-là » (or the chosen day) without repeating the year. The field is drawn by
+  `MemoryDayView` rather than by the grid, which is rebuilt with every year, so one year's
+  light fades into the next one's.
+- **The proof** extends the sweep: for each of the 10 913 photos, in both appearances and with
+  Increase Contrast, the grids' glass over black, white and random photos, and the big year
+  over every ground of the page.
+- **Not changed here**: the cells and the mosaic of the mock-up (the grid stays square, two
+  points apart), the timeline rail and its year labels, the bars at the bottom (download,
+  selection, trash, sync line), which keep their own materials.
+
+To check by hand, on the device:
+
+1. Parcourir, then a year folder, then a month: each grid carries a wash of its cover's
+   colours, the same photo as on the card just tapped. The folder cards are glass.
+2. Scroll: the section pill stays pinned, readable over a white sky in light and over a night
+   photo in dark; the photos pass on either side of it. Same for the breadcrumb.
+3. Favoris, a collection, a search, « À supprimer »: the light of the first photo at the top.
+4. « Ce jour-là » from Home: the year in big in the photo's colour, the line under it, the
+   chips; another chip fades the light to that year's first photo. With Reduce Motion it
+   simply changes.
+5. Reduce Transparency, Increase Contrast: pills, chips and bars opaque, edged under the latter.
+6. AX3: the year shrinks to fit its line, the line under it wraps, the chips grow and scroll.
 
 ### Catching up on a missed day
 
@@ -426,8 +473,8 @@ live again, not a library to search, so it reads from the morning to the evening
   so the scroll and the selection stay with the year they belong to. Changing year changes
   the content in place: the stack stays one level deep, Back always lands on Home, and no
   destination is declared anywhere new.
-- **Chips, not a swipe.** The years sit in a row under the title, the same chips as on the
-  photograph, drawn for a plain page. A horizontal swipe was the other candidate (Calendar's
+- **Chips, not a swipe.** The years sit in a row under the year in big, the same chips as on
+  the photograph, in glass over the photograph's light (see « The photograph's light »). A horizontal swipe was the other candidate (Calendar's
   day view does it), but since iOS 26 a swipe to the right from anywhere on the content is
   Back: « the year before » and « Home » would share one gesture. VoiceOver reads the row as
   one adjustable element: « Année, 2019 », swipe up for the year after, down for the one
@@ -448,25 +495,25 @@ live again, not a library to search, so it reads from the morning to the evening
 
 To check by hand, on the device:
 
-1. Home on a day with memories over several years: a tap on the photo opens « Ce jour-là en
-   <année> », the chips under the title show every year of the day, oldest on the left, the
+1. Home on a day with memories over several years: a tap on the photo opens « Ce jour-là » on
+   <année>, the chips under the year show every year of the day, oldest on the left, the
    one opened selected and scrolled into view.
 2. The grid starts with the first photo of the morning and ends with the last of the evening;
    a burst stays in its order. Same check on a year with photos copied to the NAS on another
    day than they were taken.
-3. A chip: the title becomes that year, the grid shows its photos from the top, the chip row
-   follows. Back: Home, in one step, whatever the number of years visited.
+3. A chip: the year in big becomes that year, the grid shows its photos from the top, the
+   chip row follows. Back: Home, in one step, whatever the number of years visited.
 4. Open a photo, page through it, close it, change year, open another: the viewer pages
    through the year on screen only.
 5. The menu … offers Regrouper, Trier ces photos and Comparer, but no sort order; another
    folder, a search, the favourites keep the order chosen before.
-6. A day chosen with the calendar (25 décembre): the screen reads « 25 décembre 2019 », the
-   chips change it to « 25 décembre 2015 ».
+6. A day chosen with the calendar (25 décembre): the bar reads « 25 décembre », the year in
+   big 2019, and the chips change it to 2015.
 7. A day with only one year: no chip row.
 8. A very busy day (more than 120 photos in a recent year): the oldest years are there, and
    each starts in the morning.
 9. VoiceOver: the chip row is one element, « Année, 2019, ajustable »; swiping up and down
-   changes the year and the title.
+   changes the year and the year in big.
 10. Largest text size: the chips grow and the row scrolls sideways.
 
 ### Surprends-moi
