@@ -3953,6 +3953,49 @@ actor IndexStore {
           AND strftime('%m-%d', fi.capture, 'unixepoch', 'localtime') = ?1
         """
 
+    /// What « Surprends-moi » draws over: photos and videos per year and per folder. The
+    /// year in local time, as everywhere else, so the year drawn is the one the photo shows.
+    func surpriseTallies() throws -> [Surprise.Tally] {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("""
+            SELECT CAST(strftime('%Y', fi.capture, 'unixepoch', 'localtime') AS INTEGER),
+                   d.path, count(*)
+            FROM file fi JOIN folder d ON d.id = fi.folder_id
+            WHERE \(Self.surpriseFilter)
+            GROUP BY 1, d.id
+            """, into: &statement)
+        var tallies: [Surprise.Tally] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let path = sqlite3_column_text(statement, 1) else { continue }
+            tallies.append(Surprise.Tally(year: Int(sqlite3_column_int64(statement, 0)),
+                                          folder: String(cString: path),
+                                          count: Int(sqlite3_column_int64(statement, 2))))
+        }
+        return tallies
+    }
+
+    /// The file a draw landed on, under the same filter as the tallies it was drawn from.
+    /// `nil` when the index moved between the two queries, which the next tap settles.
+    func surprise(at pick: Surprise.Pick) throws -> Item? {
+        try open()
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare(Self.fileColumns + """
+             WHERE d.path = ?1 AND \(Self.surpriseFilter)
+               AND CAST(strftime('%Y', fi.capture, 'unixepoch', 'localtime') AS INTEGER) = ?2
+             ORDER BY fi.capture, fi.name LIMIT 1 OFFSET ?3
+            """, into: &statement)
+        bind(statement, 1, pick.folder)
+        sqlite3_bind_int64(statement, 2, Int64(pick.year))
+        sqlite3_bind_int64(statement, 3, Int64(pick.offset))
+        return items(from: statement).first
+    }
+
+    private static let surpriseFilter =
+        "fi.kind IN (1, 2) AND fi.capture IS NOT NULL AND fi.live = 0 AND \(kept())"
+
     private func memories(_ today: Date, limit: Int) throws -> [Item] {
         try memories(MonthDay(today), before: today, limit: limit)
     }

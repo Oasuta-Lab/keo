@@ -44,6 +44,10 @@ struct HomeView: View {
     @State private var triage: TriageRequest?
     @State private var duel: DuelRequest?
     @State private var mapping: PlacesRequest?
+    /// The photo « Surprends-moi » landed on, open over the page.
+    @State private var surprise: Item?
+    @State private var surpriseAnchor: Item.ID?
+    @State private var throwing = false
     /// Photos the map can show, or nil until counted.
     @State private var placed: Int?
     /// « 61 groupes · jusqu'à 1,2 Go », or nil until computed.
@@ -240,6 +244,13 @@ struct HomeView: View {
         .fullScreenCover(item: $duel, onDismiss: { Task { await load() } }) { request in
             DuelView(client: client, request: request)
         }
+        // A cover, like every viewer: nothing is pushed, so no destination is declared.
+        .fullScreenCover(item: $surprise) { start in
+            ViewerView(client: client, items: [start], start: start, anchor: $surpriseAnchor) { shown in
+                var dice = SystemRandomNumberGenerator()
+                return try? await Surprise.photo(in: IndexStore.shared, after: shown, using: &dice)
+            }
+        }
         // A cover, like the sort and the duel: the map is the root of its own stack.
         .fullScreenCover(item: $mapping, onDismiss: { Task { await countPlaced() } }) { _ in
             PlacesMapView(client: client)
@@ -359,6 +370,16 @@ struct HomeView: View {
             }
             Spacer(minLength: 8)
             if summary?.isEmpty == false {
+                // A round button beside the two of « Ce jour-là » rather than a row lower
+                // down: a game with the whole library, at the top of the page opened every
+                // day, as quiet as the bell.
+                Button { throwDice() } label: {
+                    round("dice", onPhoto: onPhoto)
+                }
+                .buttonStyle(.plain)
+                .disabled(throwing)
+                .accessibilityLabel("Surprends-moi")
+                .accessibilityHint("Ouvre une photo au hasard, d'une année au hasard")
                 Button { pickingDay = true } label: {
                     round("calendar", onPhoto: onPhoto)
                 }
@@ -405,6 +426,16 @@ struct HomeView: View {
                                 : AnyShapeStyle(.quaternary.opacity(0.6)), in: Circle())
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
+    }
+
+    private func throwDice() {
+        guard !throwing else { return }
+        throwing = true
+        Task {
+            defer { throwing = false }
+            var dice = SystemRandomNumberGenerator()
+            surprise = try? await Surprise.photo(in: IndexStore.shared, using: &dice)
+        }
     }
 
     private func backToToday(onPhoto: Bool) -> some View {
