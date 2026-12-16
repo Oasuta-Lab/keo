@@ -28,15 +28,16 @@ enum FrontPage {
         case plain
     }
 
-    /// The white of each line laid on the photograph, and what it owes: 4.5:1 for text of
-    /// ordinary size, 3:1 for the large title and the logotype. The views read their opacity
-    /// here, so the veil is measured for the text actually drawn.
+    /// The white of each line laid on the photograph, and what it owes: Lumière's 5:1 for
+    /// text of ordinary size, 3.5:1 for the large title and the logotype, a margin over WCAG's
+    /// 4.5:1 and 3:1. The views read their opacity here, so the veil is measured for the text
+    /// actually drawn.
     enum Ink {
-        static let date = ReadableVeil.Ink(opacity: 0.85, ratio: 4.5)
-        static let logotype = ReadableVeil.Ink(opacity: 1, ratio: 3)
-        static let eyebrow = ReadableVeil.Ink(opacity: 0.8, ratio: 4.5)
-        static let title = ReadableVeil.Ink(opacity: 1, ratio: 3)
-        static let detail = ReadableVeil.Ink(opacity: 0.85, ratio: 4.5)
+        static let date = ReadableVeil.Ink(opacity: 0.85, ratio: PhotoLight.text)
+        static let logotype = ReadableVeil.Ink(opacity: 1, ratio: PhotoLight.large)
+        static let eyebrow = ReadableVeil.Ink(opacity: 0.8, ratio: PhotoLight.text)
+        static let title = ReadableVeil.Ink(opacity: 1, ratio: PhotoLight.large)
+        static let detail = ReadableVeil.Ink(opacity: 0.85, ratio: PhotoLight.text)
 
         /// The date and the logotype, under the status bar. The round buttons and the year
         /// chips carry their own dark glass on top of the veil, so plain text always owes more.

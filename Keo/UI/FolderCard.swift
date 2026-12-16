@@ -22,6 +22,9 @@ struct FolderCard: View {
     var noted = false
     /// Fixed on a shelf, nil in a grid.
     var width: CGFloat?
+    /// Off on Home, where the card is glass over the photograph's light: the tint's wash over a
+    /// tinted ground was a third colour no check bounds, and it already left Muted at 4.86:1.
+    var filled = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -64,7 +67,7 @@ struct FolderCard: View {
         }
         .frame(width: width, alignment: .topLeading)
         .padding(12)
-        .background(.tint.opacity(0.14),
+        .background(filled ? AnyShapeStyle(.tint.opacity(0.14)) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         .contentShape(Rectangle())
     }
