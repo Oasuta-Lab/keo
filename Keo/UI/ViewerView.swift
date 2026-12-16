@@ -338,6 +338,9 @@ struct ViewerView: View {
                     }
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white)
+                    // Bounded: at AX3 the day took four lines and the label sat over a third
+                    // of the photo. The info panel, a swipe away, grows without a bound.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(cartel.spoken)
                     .padding(.horizontal, 12)
