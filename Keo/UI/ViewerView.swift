@@ -323,7 +323,7 @@ struct ViewerView: View {
             if let cartel {
                 VStack(spacing: 1) {
                     Text(cartel.day)
-                        .font(.subheadline.weight(.bold))
+                        .font(.headline)
                         .fontDesign(.rounded)
                     // A white at 0.85 rather than Muted: the grey is opaque, and to read at 5:1
                     // over a white sky it would need a glass that is all but black.
