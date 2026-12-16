@@ -25,6 +25,10 @@ struct LightField: View {
     let base: SIMD3<Double>
     let layout: Layout
 
+    /// The corner of a pill of glass, and of the solid one beside it: half its height at the
+    /// default text size, so a capsule there.
+    static let pillRadius: CGFloat = 20
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -131,8 +135,12 @@ extension View {
         modifier(LightGlass(palette: palette, shape: Rectangle(), outlined: false))
     }
 
+    /// A capsule while it holds one line; at the largest text sizes, where a period wraps
+    /// onto three, a rounded block rather than an oval.
     func lightPill(_ palette: PhotoLight.Palette) -> some View {
-        modifier(LightGlass(palette: palette, shape: Capsule(), outlined: true))
+        modifier(LightGlass(palette: palette, shape: RoundedRectangle(cornerRadius: LightField.pillRadius,
+                                                                       style: .continuous),
+                            outlined: true))
     }
 }
 

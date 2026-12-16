@@ -95,6 +95,8 @@ struct MemoryDayView: View {
                 .foregroundStyle(Color(light: PhotoLight.title(palette, look)))
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
+                // Clear of the timeline rail's year label, drawn over the top trailing corner.
+                .padding(.trailing, 56)
                 .accessibilityAddTraits(.isHeader)
             if let first = items.first?.captureDate {
                 Text(HumanDate.dayLine(first, count: items.count))
@@ -161,7 +163,8 @@ struct MemoryDayView: View {
                 if on {
                     label
                         .foregroundStyle(ink.opposite)
-                        .background(ink.solid, in: Capsule())
+                        .background(ink.solid, in: RoundedRectangle(cornerRadius: LightField.pillRadius,
+                                                                     style: .continuous))
                 } else {
                     label
                         .foregroundStyle(ink.solid)
