@@ -420,15 +420,15 @@ struct ViewerView: View {
             }
             // The dice mirror the Live bubble, on the other side: like it, they change what is
             // on screen and record nothing, so they stay out of the capsule.
-            // On a video the bar spans the width and its transport takes the left end: the dice
-            // then float just above it rather than over the play button.
-            .overlay(alignment: currentPlayer == nil ? .leading : .topLeading) {
+            // Bottom-aligned, so on a video, where the bar spans the width and the transport
+            // takes its upper left, the dice sit beside the glyphs' row and not on the play
+            // button.
+            .overlay(alignment: .bottomLeading) {
                 if reroll != nil {
                     diceButton
                         .modifier(BarSurface(shape: AnyShape(Circle()), morphing: morphing,
                                              id: "dice", in: glassSpace,
                                              tint: palette.bottom, glass: glass(palette.bottom)))
-                        .alignmentGuide(.top) { currentPlayer == nil ? $0[.top] : $0[.bottom] + 10 }
                 }
             }
             .animation(.snappy(duration: 0.25), value: hasLive)

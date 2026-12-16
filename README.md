@@ -488,7 +488,7 @@ twelve photos would never come up.
   the one file the draw landed on (`OFFSET` in that folder and year). Nothing is kept in
   memory between throws.
 - **Again**: in the viewer, a die in its own bubble at the left of the action bar, mirroring
-  the Live one at the right (just above the bar on a video, whose transport takes that end).
+  the Live one at the right (beside the glyphs' row on a video, below the transport).
   It replaces the photo, and the next throw lands **in another year**
   whenever the library has more than one: the same year twice reads as the dice not having
   been thrown. The pager holds one page, so a swipe never brings back a photo already passed.
