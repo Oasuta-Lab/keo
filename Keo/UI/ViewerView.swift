@@ -314,41 +314,43 @@ struct ViewerView: View {
 
     /// Top: only what must not be thumb-reachable — closing, and knowing what you are looking at.
     private var chrome: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Button { dismiss() } label: { Glyph("xmark", tint: palette.top, glass: glass(palette.top)) }
                 .accessibilityLabel("Fermer")
 
-            Spacer(minLength: 0)
-
-            if let cartel {
-                VStack(spacing: 1) {
-                    Text(cartel.day)
-                        .font(.headline)
+            // A frame rather than two spacers: each spacer cost the stack's spacing on both
+            // sides, and the day, with 234 pt left, broke in two at the default size.
+            Group {
+                if let cartel {
+                    VStack(spacing: 1) {
+                        // One line while it fits; only at the large sizes does the day wrap.
+                        ViewThatFits(in: .horizontal) {
+                            Text(cartel.day).lineLimit(1)
+                            Text(cartel.day)
+                        }
+                        .font(.subheadline.weight(.bold))
                         .fontDesign(.rounded)
-                    // A white at 0.85 rather than Muted: the grey is opaque, and to read at 5:1
-                    // over a white sky it would need a glass that is all but black.
-                    detailLine(cartel)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(PhotoLight.caption))
-                }
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.white)
-                // Ahead of the spacers: otherwise the HStack splits the width with them and the
-                // day breaks in two at the default size, with room to spare on either side.
-                .layoutPriority(1)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(cartel.spoken)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                // A capsule at one line of each, a rounded rectangle once the text sizes stack
-                // the date on several lines: a capsule that tall is an oval, and bites the words.
-                .background {
-                    TintedGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
-                                tint: palette.top, opacity: glass(palette.top))
+                        // A white at 0.85 rather than Muted: the grey is opaque, and to read at
+                        // 5:1 over a white sky it would need a glass that is all but black.
+                        detailLine(cartel)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(PhotoLight.caption))
+                    }
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(cartel.spoken)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    // A capsule at one line of each, a rounded rectangle once the text sizes
+                    // stack the lines: a capsule that tall is an oval, and bites the words.
+                    .background {
+                        TintedGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
+                                    tint: palette.top, opacity: glass(palette.top))
+                    }
                 }
             }
-
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity)
 
             // The swipe up is invisible to VoiceOver and to anyone who does not know it is
             // there; the button is the same door, and it balances the close button.
