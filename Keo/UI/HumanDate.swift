@@ -52,6 +52,16 @@ enum HumanDate {
         return month.prefix(1).uppercased() + month.dropFirst() + " — " + since
     }
 
+    /// "Samedi 16 décembre · il y a trois ans · 4 éléments": one year of « Ce jour-là », under
+    /// its number. The weekday is that year's, which is the one the photos remember.
+    static func dayLine(_ day: Date, count: Int, now: Date = Date(), locale: Locale = .current,
+                        calendar: Calendar = .current) -> String {
+        let date = formatter("EEEE d MMMM", locale).string(from: day)
+        let since = yearsAgo(from: day, to: now, calendar: calendar).lowercased(with: locale)
+        return [date.prefix(1).uppercased() + date.dropFirst(), since,
+                Plural.count(count, "élément", "éléments")].joined(separator: " · ")
+    }
+
     private static func formatter(_ template: String, _ locale: Locale) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = locale

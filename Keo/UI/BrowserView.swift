@@ -16,6 +16,12 @@ struct BrowserView: View {
     /// An order this grid keeps whatever the owner chose elsewhere. « Ce jour-là » is a day
     /// to relive from the morning on; the owner's choice for every other grid stays theirs.
     var fixedOrder: ItemOrder?
+    /// The light this grid is lit by when its host draws the ground. « Ce jour-là » keeps one
+    /// field across its years, so a year's light fades in over the last one's instead of
+    /// starting from grey with every fresh grid.
+    var lit: PhotoLight.Palette?
+    /// Drawn above everything else, in the grid's scroll.
+    var masthead: AnyView?
 
     /// Convenience: most of the view still thinks in folder paths.
     private var path: String { source.folderPath ?? source.id }
@@ -23,6 +29,8 @@ struct BrowserView: View {
 
     /// Pushing and popping without owning the destination — see `StackPath`.
     @Environment(\.stackPath) private var stackPath
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorContrast
 
     @EnvironmentObject private var downloader: Downloader
     @EnvironmentObject private var sync: CloudSync
@@ -102,8 +110,23 @@ struct BrowserView: View {
     @State private var hidden: [Item] = []
     @State private var triage: TriageRequest?
     @State private var duel: DuelRequest?
+    /// The folder's own cover in the index: the photo its card shows in the folder above.
+    @State private var folderCover: Item?
+    /// The light of the cover, kept while the next one is read so the grid never flashes grey.
+    @State private var light: PhotoLight.Light?
 
     private var isPile: Bool { source == .discards }
+
+    /// What lights the grid: a folder's cover, as its card showed it; otherwise the first
+    /// photo at the top of the grid, since favourites, a collection, the pile or results have
+    /// no cover of their own.
+    private var cover: Item? {
+        folderCover ?? contents.media.first { $0.kind == .image }
+    }
+
+    private var palette: PhotoLight.Palette {
+        lit ?? PhotoLight.palette(for: light, colorScheme, colorContrast)
+    }
 
     private var sectioned: Bool { order != .name && !sections.isEmpty }
 
@@ -125,6 +148,8 @@ struct BrowserView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    if let masthead { masthead }
+
                     if !contents.folders.isEmpty {
                         LazyVGrid(columns: folderColumns, spacing: 10) {
                             ForEach(contents.folders) { folder in
@@ -132,7 +157,9 @@ struct BrowserView: View {
                                     FolderCard(folder: folder, stats: folderStats[folder.path],
                                                covers: folderCovers[folder.path] ?? [],
                                                client: client,
-                                               noted: noted.contains(folder.path))
+                                               noted: noted.contains(folder.path),
+                                               filled: false)
+                                        .lightCard(palette, radius: Theme.Radius.card)
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(selecting)
@@ -160,7 +187,7 @@ struct BrowserView: View {
                             Section {
                                 grid(section.items)
                             } header: {
-                                SectionHeader(section: section)
+                                SectionHeader(section: section, palette: palette)
                             }
                             .id(section.id)
                         }
@@ -232,6 +259,18 @@ struct BrowserView: View {
                     }
                 }
             }
+        }
+        .background {
+            if lit == nil {
+                LightField(palette: palette, base: PhotoLight.base(Contrast.Appearance(colorScheme)),
+                           layout: .home)
+                    .ignoresSafeArea()
+            }
+        }
+        .task(id: cover?.path) {
+            guard lit == nil, let cover, let read = await PhotoLight.read(cover, client: client),
+                  !Task.isCancelled else { return }
+            light = read
         }
         // Applied right on the scroll view and deliberately *before* `.fullScreenCover`:
         // this modifier publishes a RefreshAction into the environment of everything it wraps,
@@ -645,7 +684,7 @@ struct BrowserView: View {
                     .frame(minHeight: 34)
                 }
                 .scrollIndicators(.hidden)
-                .background(.bar)
+                .lightBar(palette)
                 .onAppear { bar.scrollTo(trail.last?.id, anchor: .trailing) }
             }
         }
@@ -676,7 +715,7 @@ struct BrowserView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(.bar)
+            .lightBar(palette)
         }
     }
 
@@ -763,6 +802,15 @@ struct BrowserView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        // The navigation title stays set for the back button and VoiceOver; this only draws
+        // it in Home's rounded face.
+        ToolbarItem(placement: .principal) {
+            Text(selecting ? selectionTitle : title)
+                .font(.headline)
+                .fontDesign(.rounded)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+        }
         ToolbarItem(placement: .topBarTrailing) {
             if isPile, !selecting, !contents.isEmpty {
                 Button("Tout remettre") { putEverythingBack() }
@@ -1081,6 +1129,8 @@ struct BrowserView: View {
         }
 
         pile = (try? await IndexStore.shared.discardKeys()) ?? []
+        // A still only: a video cover would cost an AVFoundation session for a colour.
+        folderCover = (try? await IndexStore.shared.covers(for: [path]))?[path]?.first { $0.kind == .image }
         // Paint what the last pass saw, straight away: the box needs seconds on a folder of
         // 14 600 files, the index answers in milliseconds.
         if contents.isEmpty, let remembered = try? await IndexStore.shared.listing(path),
@@ -1130,6 +1180,7 @@ struct BrowserView: View {
 
 private struct SectionHeader: View {
     let section: MediaSection
+    let palette: PhotoLight.Palette
     /// The rail draws its year pill over the trailing end of this bar. At the largest text
     /// sizes « Décembre 2016 » ran under « 2016 »; the pill stops growing at AX1, so the room
     /// kept for it stops there too.
@@ -1138,20 +1189,24 @@ private struct SectionHeader: View {
     var body: some View {
         // Count sits next to the title, not on the trailing edge: that side belongs to the
         // timeline rail's year labels, and the two were drawing on top of each other.
+        //
+        // A pill of glass rather than a bar across: the photographs pass on either side of it,
+        // and the glass keeps the period readable over whichever one is under it.
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(section.title)
                 .font(.headline)
             Text("\(section.items.count)")
                 .font(.caption)
-                .fontDesign(.rounded)
                 .foregroundStyle(Theme.muted)
-            Spacer(minLength: 0)
         }
-        .padding(.leading, 16)
+        .fontDesign(.rounded)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .lightPill(palette)
+        .padding(.leading, 12)
         .padding(.trailing, min(railPill, 100))
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.bar)
         .background(
             GeometryReader { geometry in
                 Color.clear.preference(

@@ -59,6 +59,16 @@ func checkPhotoLight() {
         let lum = ReadableVeil.luminance(palette.middle)
         assert(look == .light ? lum > 0.8 : lum < 0.03,
                "photo orange, \(name) : pâle en clair, profonde en sombre (\(hex(palette.middle)))")
+        // The big year keeps the photograph's colour, deep in light and pale in dark.
+        let title = PhotoLight.title(palette, look)
+        assert(apart(hue(title), hue(vivid.middle)) < 30 && chroma(title) > 0.05,
+               "photo orange, \(name) : l'année en grand est orangée (\(hex(title)))")
+        let titleLum = ReadableVeil.luminance(title)
+        assert(look == .light ? titleLum < 0.2 : titleLum > 0.4,
+               "photo orange, \(name) : l'année est foncée en clair, claire en sombre (\(hex(title)))")
+        // Over a photo the glass of the bars is almost opaque, never fully transparent.
+        let veil = PhotoLight.veil(palette, look, increased: increased)
+        assert(veil > 0.8 && veil <= 1, "photo orange, \(name) : verre des grilles à \(veil)")
     }
 
     // A grey photo gives a grey light, not a hue made of noise.
@@ -131,8 +141,12 @@ func checkPhotoLight() {
     // next. Every ink of the appearance, over every one of those grounds.
     var worst = (ratio: Double.infinity, what: "")
     var worstLarge = Double.infinity
+    var worstVeil = Double.infinity
+    var worstTitle = Double.infinity
     func record(_ ink: PhotoLight.Ink, _ ground: SIMD3<Double>, _ why: String) {
         let ratio = PhotoLight.contrast(of: ink, over: ground)
+        if why.hasPrefix("verre des grilles") { worstVeil = min(worstVeil, ratio) }
+        if why.hasPrefix("titre de") { worstTitle = min(worstTitle, ratio) }
         if ink.ratio < PhotoLight.text {
             worstLarge = min(worstLarge, ratio)
         } else if ratio < worst.ratio {
@@ -188,6 +202,19 @@ func checkPhotoLight() {
                 }
             }
             if !increased { previous[look] = grounds }
+            // The grids' glass, over the photograph hardest on this appearance's text and over
+            // any other, and the big title of « Ce jour-là » over every ground of the page.
+            let veil = PhotoLight.veil(palette, look, increased: increased)
+            assert(veil > 0 && veil <= 1, "verre des grilles : opacité \(veil)")
+            for under in [PhotoLight.worst(under: look), randomColour(), randomColour()] {
+                for ink in inks {
+                    record(ink, PhotoLight.mix(under, palette.card, veil), "verre des grilles, \(why)")
+                }
+            }
+            let title = PhotoLight.Ink(colour: PhotoLight.title(palette, look), ratio: PhotoLight.large)
+            for ground in grounds + [PhotoLight.base(look)] {
+                record(title, ground, "titre de « Ce jour-là », \(why)")
+            }
             // The viewer is dark whatever the appearance: its glass, over the whitest photo.
             if look == .dark {
                 for tint in [palette.top, palette.bottom] {
@@ -229,5 +256,5 @@ func checkPhotoLight() {
         semaphore.signal()
     }
     semaphore.wait()
-    print("ok — lumière : \(photos) photos balayées, pire texte à \(french(worst.ratio)):1 (\(worst.what)), pire glyphe à \(french(worstLarge)):1")
+    print("ok — lumière : \(photos) photos balayées, pire texte à \(french(worst.ratio)):1 (\(worst.what)), pire glyphe à \(french(worstLarge)):1 ; verre des grilles : pire texte à \(french(worstVeil)):1 ; année de « Ce jour-là » : pire à \(french(worstTitle)):1")
 }

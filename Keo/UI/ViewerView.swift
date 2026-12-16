@@ -170,17 +170,8 @@ struct ViewerView: View {
 
     /// From the grid's thumbnail, almost always already decoded, never from the original.
     private func readLight() async {
-        guard let current, current.kind == .image, lights[current.id] == nil else { return }
-        if let kept = await PhotoLight.Cache.shared.light(for: current.path) {
-            lights[current.id] = kept
-            return
-        }
-        guard let thumb = await ThumbnailPipeline.shared.thumbnail(for: current, client: client),
-              let cgImage = thumb.cgImage, !Task.isCancelled else { return }
-        guard let light = await Task.detached(priority: .userInitiated, operation: {
-            ReadableVeil.tone(of: cgImage).map(PhotoLight.light(of:))
-        }).value else { return }
-        await PhotoLight.Cache.shared.keep(light, for: current.path)
+        guard let current, current.kind == .image, lights[current.id] == nil,
+              let light = await PhotoLight.read(current, client: client) else { return }
         lights[current.id] = light
     }
 
