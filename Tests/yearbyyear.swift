@@ -86,6 +86,22 @@ func checkMemoryDay() async throws {
     let christmas = MemoryDay(day: MonthDay(month: 12, day: 25)!, chosen: true, year: 2019)
     assert(todays.title(2015) == "Ce jour-là en 2015" && christmas.title(2015) == "25 décembre 2015",
            "\(todays.title(2015)), \(christmas.title(2015))")
+    assert(todays.heading == "Ce jour-là" && christmas.heading == "25 décembre",
+           "la barre dit le jour sans répéter l'année que la page affiche en grand : "
+           + "\(todays.heading), \(christmas.heading)")
+
+    // Under the year: that year's weekday, how long ago, and how many.
+    var paris = Calendar(identifier: .gregorian)
+    paris.timeZone = TimeZone(identifier: "Europe/Paris")!
+    let french = Locale(identifier: "fr_FR")
+    let saturday = paris.date(from: DateComponents(year: 2023, month: 12, day: 16, hour: 10))!
+    let now = paris.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 9))!
+    let line = HumanDate.dayLine(saturday, count: 4, now: now, locale: french, calendar: paris)
+    assert(line == "Samedi 16 décembre · il y a trois ans · 4 éléments", line)
+    let lastYear = paris.date(from: DateComponents(year: 2025, month: 12, day: 16, hour: 10))!
+    let single = HumanDate.dayLine(lastYear, count: 1, now: now, locale: french, calendar: paris)
+    assert(single == "Mardi 16 décembre · l'année dernière · 1 élément", single)
+
     let source = BrowserSource.memories(todays)
     assert(source.title == "Ce jour-là en 2019"
            && source.id != BrowserSource.memories(christmas).id,
