@@ -1,9 +1,13 @@
 import MapKit
 import SwiftUI
 
-/// Asks Home to open the map. Identifiable so a cover can present it.
+/// Asks for the map, from Home or from a photo's info panel. Identifiable so a cover can
+/// present it.
 struct PlacesRequest: Identifiable {
     let id = UUID()
+    /// The photo's spot, when opened from its info panel: the map starts there instead of
+    /// fitting the whole library.
+    var focus: PhotoFacts.Position?
 }
 
 /// The library on a map: clusters by area that come apart with the zoom, a tap opens the
@@ -13,10 +17,11 @@ struct PlacesRequest: Identifiable {
 /// destinations here, once (`PushTargets`), and publishes its own path. Nothing else in it
 /// declares any. The clustering lives in `PlaceClusters`, outside SwiftUI.
 ///
-/// Nothing leaves the phone but what MapKit itself asks for its tiles: no place names, so no
-/// geocoding — a cluster is titled by when, not where.
+/// Nothing leaves the phone from here but what MapKit itself asks for its tiles: a cluster
+/// is titled by when, not where. Only the info panel names a place (`PlaceNamer`).
 struct PlacesMapView: View {
     let client: FreeboxClient
+    var focus: PhotoFacts.Position?
 
     @Environment(\.dismiss) private var dismiss
     @State private var path = NavigationPath()
@@ -31,6 +36,22 @@ struct PlacesMapView: View {
     @State private var reading = PlacePass.Progress()
     /// Photos still waiting for their position, when the box cannot be reached to read them.
     @State private var waiting = 0
+
+    init(client: FreeboxClient, focus: PhotoFacts.Position? = nil) {
+        self.client = client
+        self.focus = focus
+        // Centred on the photo at a neighbourhood's width, and counted as fitted so the first
+        // load does not pull the camera back out to the whole library.
+        if let focus {
+            let region = PlaceClusters.Viewport(latitude: focus.latitude, longitude: focus.longitude,
+                                                latitudeSpan: 0.02, longitudeSpan: 0.02)
+            _viewport = State(initialValue: region)
+            _fitted = State(initialValue: true)
+            _camera = State(initialValue: .region(MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: focus.latitude, longitude: focus.longitude),
+                span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02))))
+        }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {

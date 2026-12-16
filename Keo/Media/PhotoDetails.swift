@@ -13,6 +13,8 @@ struct PhotoDetails: Equatable, Sendable {
     var pixelWidth: Int?
     var pixelHeight: Int?
     var capture: Date?
+    /// Read by `PhotoPlace`, the map's own reader, from the same properties.
+    var place: PlaceTag = .nowhere
 
     /// The indexer's deep try: whatever 128 KB misses, the measured library never had.
     static let prefixBytes = 128 << 10
@@ -26,13 +28,15 @@ struct PhotoDetails: Equatable, Sendable {
     }
 
     init(camera: String? = nil, lens: String? = nil, exposure: String? = nil,
-         pixelWidth: Int? = nil, pixelHeight: Int? = nil, capture: Date? = nil) {
+         pixelWidth: Int? = nil, pixelHeight: Int? = nil, capture: Date? = nil,
+         place: PlaceTag = .nowhere) {
         self.camera = camera
         self.lens = lens
         self.exposure = exposure
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
         self.capture = capture
+        self.place = place
     }
 
     init(properties: [CFString: Any], locale: Locale = .current) {
@@ -66,6 +70,7 @@ struct PhotoDetails: Equatable, Sendable {
         let stamp = exif[kCGImagePropertyExifDateTimeOriginal] as? String
                  ?? exif[kCGImagePropertyExifDateTimeDigitized] as? String
         capture = stamp.flatMap { Self.exifStamp.date(from: $0) }
+        place = PhotoPlace.tag(gps: properties[kCGImagePropertyGPSDictionary] as? [CFString: Any])
     }
 
     /// "Canon" + "Canon EOS R6" is one camera, not "Canon Canon EOS R6"; "Apple" + "iPhone 15

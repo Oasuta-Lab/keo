@@ -10,9 +10,32 @@ enum PhotoFacts {
         var id: String { label }
     }
 
+    static let placeLabel = "Lieu"
+
+    struct Position: Hashable, Sendable {
+        let latitude: Double
+        let longitude: Double
+    }
+
+    /// Where the photo was taken: the file's own GPS block once the panel has read it, the
+    /// index's copy of that same block before. `nil` when neither carries one.
+    static func position(of item: Item, details: PhotoDetails?) -> Position? {
+        switch details?.place ?? item.place {
+        case .at(let latitude, let longitude)?:
+            return Position(latitude: latitude, longitude: longitude)
+        default:
+            return nil
+        }
+    }
+
     /// `capture` is what the index or the open page already knows; the file's own metadata
     /// is the fallback, for a photo the indexer has not reached yet.
+    ///
+    /// The place row exists only when there is a position: a photo with none has no row, never
+    /// an « Inconnu ». Until the geocoder answers — offline, or still waiting its turn — and
+    /// when it has no name, the row shows the coordinates themselves.
     static func lines(for item: Item, capture: Date?, details: PhotoDetails?,
+                      place: PlaceName.Lookup? = nil,
                       locale: Locale = .current, timeZone: TimeZone = .current) -> [Line] {
         var lines: [Line] = []
         var dateStyle = Date.FormatStyle(date: .complete, time: .shortened)
@@ -28,6 +51,17 @@ enum PhotoFacts {
             if let modified = item.modified {
                 lines.append(Line(label: "Fichier modifié le", value: modified.formatted(dateStyle)))
             }
+        }
+
+        if let position = position(of: item, details: details) {
+            let value: String
+            if case .named(let name)? = place {
+                value = name
+            } else {
+                value = PlaceName.coordinates(latitude: position.latitude,
+                                              longitude: position.longitude, locale: locale)
+            }
+            lines.append(Line(label: placeLabel, value: value))
         }
 
         if let camera = details?.camera { lines.append(Line(label: "Appareil", value: camera)) }
