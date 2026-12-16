@@ -3,8 +3,9 @@ import Foundation
 /// Dates the way a person says them, for the surfaces where a date is a memory rather than a
 /// fact: "Il y a sept ans", "Un mardi de juillet 2019".
 ///
-/// Deliberately not used in the viewer's caption, nor anywhere the date is evidence — there
-/// the exact date is the information, and `MediaDate`'s hard-won "Modifié le" honesty stands.
+/// Never in place of a date that is evidence — there the exact date is the information, and
+/// `MediaDate`'s hard-won "Modifié le" honesty stands. The viewer's caption only adds
+/// `yearsAgo` beside a capture date (`MediaDate.ago`), so both screens say it the same way.
 /// Pure and outside SwiftUI so the arithmetic that is easy to get wrong at year boundaries can
 /// be pinned down.
 enum HumanDate {
@@ -16,7 +17,7 @@ enum HumanDate {
     /// "Il y a sept ans", "L'année dernière", "Cette année".
     static func yearsAgo(from then: Date, to now: Date = Date(),
                          calendar: Calendar = .current) -> String {
-        let years = calendar.component(.year, from: now) - calendar.component(.year, from: then)
+        let years = yearsBetween(then, now, calendar: calendar)
         switch years {
         case ..<1: return "Cette année"
         case 1: return "L'année dernière"
@@ -24,6 +25,12 @@ enum HumanDate {
             let count = years < spelled.count ? spelled[years] : String(years)
             return "Il y a \(count) ans"
         }
+    }
+
+    /// Calendar years, not anniversaries: 2019 is "il y a sept ans" all through 2026, and a photo
+    /// of 31 December is "l'année dernière" on 1 January, as a person would say it.
+    static func yearsBetween(_ then: Date, _ now: Date, calendar: Calendar = .current) -> Int {
+        calendar.component(.year, from: now) - calendar.component(.year, from: then)
     }
 
     /// "Un mardi de juillet 2019" — the weekday carries more of a memory than the day number,

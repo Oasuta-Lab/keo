@@ -595,30 +595,28 @@ though, cannot sort on it without downloading a piece of every file.
 
 ### How long ago
 
-Beside a capture date, how long ago: « 11 mai 2024 à 12:40 · il y a 2 ans », to place the
+Beside a capture date, how long ago: « 11 mai 2024 à 12:40 · il y a deux ans », to place the
 photo at a glance (`MediaDate.ago`, checked in `Tests/elapsed.swift`). The rule:
 
+- **The words of « Ce jour-là »**: the same `HumanDate.yearsAgo`, lowercased, so the two
+  screens never say one span two ways. Spelled out up to twelve (« il y a huit ans »), in
+  figures beyond (« il y a 14 ans »), and « l'année dernière » for last year.
+- **Calendar years**, as « Ce jour-là » counts them: 2019 is « il y a sept ans » all through
+  2026, and the evening of 31 December is « l'année dernière » from the first minute of
+  1 January, as a person would say it.
 - **Only from a capture date.** Under « Modifié le », nothing: the copy date would say how
   long ago the file was copied and read as how long ago the photo was taken.
-- **Whole years since the anniversary**, not a difference of calendar years: a photo of
-  30 December seen on 2 January is three days old, not « il y a 1 an ». Counted from the
-  start of each day, so on the anniversary the new figure shows from the morning. A 29 February
-  has its anniversary on 1 March.
-- **Under a year, whole months**: « il y a 3 mois », « il y a 1 mois » (« mois » does not
-  take an « s »). **Under a month, nothing**: the date beside it already reads as recent. A
-  date ahead of the phone's clock says nothing either.
-- **Numerals**, « il y a 8 ans » rather than « il y a huit ans » as « Ce jour-là » says it
-  (`HumanDate`): here it sits beside a date written in figures, in the smallest type of the
-  screen, and a figure reads faster there.
+- **Nothing for this year's photos**: the date beside them already reads as recent. Nothing
+  for a date ahead of the phone's clock either.
 - One line while it fits; at the large text sizes the elapsed time goes under the date rather
-  than breaking the date in the middle. The capsule around them stays a capsule at the usual sizes and
-  becomes a rounded rectangle when the text stacks: that tall, a capsule is an oval and bites
-  the words.
+  than breaking the date in the middle. The capsule around them stays a capsule at the usual
+  sizes and becomes a rounded rectangle when the text stacks: that tall, a capsule is an oval
+  and bites the words.
 
-To check by hand: a photo with an EXIF date of a few years ago says « · il y a N ans »; a
-photo of the last weeks says nothing more than its date; a photo shown « Modifié le … » says
-nothing more either; at AX3 « il y a N ans » has a line of its own under the date, and the
-capsule becomes a rounded rectangle rather than an oval.
+To check by hand: a photo with an EXIF date of a few years ago says « · il y a N ans », in
+the same words as « Ce jour-là »; a photo of this year says nothing more than its date; a photo
+shown « Modifié le … » says nothing more either; at AX3 « il y a N ans » has a line of its own
+under the date, and the capsule becomes a rounded rectangle rather than an oval.
 
 ## The copy date stays out of the timeline
 
