@@ -148,6 +148,8 @@ struct TriageView: View {
                 .foregroundStyle(Theme.muted)
         }
         .multilineTextAlignment(.center)
+        // The photo gives way rather than the date: at AX3 the day was cut to « Un dimanche… ».
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
@@ -163,6 +165,8 @@ struct TriageView: View {
     private func bottomBar(_ series: TriageSeries) -> some View {
         let aside = Button { decide(.discard) } label: {
             Text("Mettre de côté")
+                // Beside the undo at AX3 the words had 260 pt and came out « Mettre de c… ».
+                .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(.white.opacity(0.14), in: Capsule())
         }
