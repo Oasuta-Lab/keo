@@ -333,6 +333,9 @@ struct ViewerView: View {
                 }
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.white)
+                // Ahead of the spacers: otherwise the HStack splits the width with them and the
+                // day breaks in two at the default size, with room to spare on either side.
+                .layoutPriority(1)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(cartel.spoken)
                 .padding(.horizontal, 12)
