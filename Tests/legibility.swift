@@ -107,5 +107,22 @@ func checkKeoColoursRead() {
     assert(caption >= Contrast.text, "légende sur un ciel blanc : \(caption):1")
     let twoStop = ReadableVeil.contrast(of: 1, over: white, veil: scrim("caption") * 0.42)
     assert(twoStop < 3, "l'ancien dégradé à deux points laissait la première ligne à \(twoStop):1")
+
+    // Lumière works out its tints against the inks it is given, typed in PhotoLight: they
+    // must be the catalog's, or a tint would be proved readable under a colour nobody draws.
+    let mutedLooks = variants("Muted")
+    for (look, key) in [(Contrast.Appearance.light, "light"), (.dark, "dark")] {
+        for increased in [false, true] {
+            let typed = PhotoLight.inks(look, increased: increased).map(\.colour)
+            let grey = mutedLooks[key + (increased ? "+" : "")]
+            let expected = [PhotoLight.base(look == .light ? .dark : .light), grey, accent[look], warning[look]]
+            for (ink, wanted) in zip(typed, expected) {
+                guard let wanted else { assertionFailure("encre de Lumière sans valeur au catalogue"); continue }
+                assert(((ink - wanted) * (ink - wanted)).max() < 0.25 / (255 * 255),
+                       "PhotoLight.inks \(key)\(increased ? "+" : "") : \(ink) contre \(wanted) au catalogue")
+            }
+            assert(typed.count == 4, "PhotoLight.inks : texte, Muted, accent, avertissement")
+        }
+    }
     print("ok — les couleurs de Keo se lisent, en clair comme en sombre")
 }

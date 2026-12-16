@@ -216,10 +216,15 @@ in the chrome.** Apple's two warmest apps, Journal and Fitness, have rigorously 
 chrome. The warmth comes from elsewhere: from the person's content, from the language, and
 from a single character strictly rationed. System skeleton, personal flesh.
 
+Since Lumière (see « The photograph's light » below), the flesh reaches a little further than
+the photograph: the ground and the glass of Home and of the viewer take the photo's colour.
+The skeleton has not moved: tab bar, navigation bars, sheets, menus and gestures are still the
+system's own.
+
 Home shows, in order: **the front page** (« Ce jour-là », On this day: the photos taken on
 this date in past years, one page per year, edge to edge under the status bar, the text laid
-on the gradient of the photo itself, the user's own colour, without a line of palette
-extraction), the **pinned folders**, **Ranger** (Trier, Comparer les photos similaires,
+on a veil measured on the photo itself, and the page under it tinted with the photo's own
+colour, extracted from its thumbnail: see « The photograph's light »), the **pinned folders**, **Ranger** (Trier, Comparer les photos similaires,
 À supprimer), the **latest photos by capture date** (which no NAS gallery does honestly: Plex
 and Jellyfin sort by import date, which on a NAS is the copy date, precisely the lie this
 index exists to correct), the **map** (« Lieux »), the latest arrivals, and the **Bibliothèque**
@@ -262,9 +267,11 @@ except that the gestures of the week came up to it.
   arrive is shrunk to 48 patches on its long side, each about the size of a letter, and under
   each block of text (the status bar, the date and the logotype at the top; the caption and the
   chips at the bottom, as laid out, Dynamic Type included, and as `scaledToFill` crops the
-  photo) the brightest patch decides the least black veil that brings every line to 4.5:1, or
-  3:1 for the large title and the logotype (`FrontPage.Ink`). Blending is computed the way the
-  screen composites, on encoded values, and contrast on luminance, as WCAG does. The veil is
+  photo) the brightest patch decides the least black veil that brings every line to 5:1, or
+  3.5:1 for the large title and the logotype (`FrontPage.Ink`). Those were WCAG's 4.5:1 and
+  3:1 until Lumière held every text of Home and of the viewer to the same margin. Blending is
+  computed the way the screen composites, on encoded values, and contrast on luminance, as
+  WCAG does. The veil is
   flat across its block and fades over a fifth of the photo beyond it; a photo already dark
   enough gets none. Until the thumbnail is measured, the fixed gradients of before.
 - **The ring left the header** for a « Stockage » row in Bibliothèque: next to the date it ran
@@ -296,6 +303,75 @@ To check by hand, on the device:
    something). Bibliothèque: Indexation, Statistiques, Stockage, Freebox, all in the text
    colour.
 9. Pull to refresh still starts a discovery.
+
+### The photograph's light
+
+Of the three directions studied to give Keo a soul (KEO-20: « Papier », « Lumière »,
+« Tirage »), the owner chose Lumière: « je lance Lumière, en commençant par l'accueil et la
+visionneuse ». Keo has no colour of its own; each screen takes the light of the photograph it
+shows. This first step covers Home and the viewer, and it overturns two choices this file used
+to defend: the front page took its colour from the photo « without a line of palette
+extraction », and the viewer was plain black « as in Photos ». There is now exactly one place
+that extracts a palette, and the viewer glows above and below the photo.
+
+- **What is read.** `PhotoLight` (`Keo/Media/`, checked in `Tests/lumiere.swift`) works on the
+  `ReadableVeil.Tone` the front page already measures its veils on: the thumbnail on screen,
+  shrunk to 48 patches, never the original. Each third of the photo, top, middle and bottom,
+  gives its dominant colour: every patch votes for its hue (twelve sectors of 30° in OKLab)
+  with its chroma, the three neighbouring sectors with the most votes give the colour. A red
+  coat beats a street's blue cast; two colours side by side give one of them, never the muddy
+  purple between; a band where fewer than one patch in eight has a hue is grey and stays grey.
+- **What is drawn.** Three halos on the page (`LightField`), cards of glass over them
+  (`LightCard`: the page's white at 0.62 in light, the middle tint in dark), and in the viewer
+  two halos, above and below, with the photo's tint laid inside the glass of the chrome. Home's
+  section titles and the front page's title are in SF Rounded, the direction's face.
+- **Legibility is decided at run time, in one direction only.** Each tint starts as a wash of
+  the photo's hue (pale in light, deep in dark, chroma capped) and is then pulled towards the
+  plain page, never the text towards the tint, until `.primary`, Muted, the accent and the
+  warning all read at **5:1** on it, with Increase Contrast's Muted when it is on. The study's
+  mock-up stopped at 4.51:1; 5:1 is the margin it lacked. Everything painted under text is the
+  page, these tints, or a blend of them, so the check bounds every blend by the per-channel
+  envelope of the three tints, and pulls them together until that reads too. The tints are
+  chosen 2 % above the floor because the fade from one photo to the next darkens a blend of two
+  pale opposite hues a shade: without it, the sweep found 4.999:1.
+- **The viewer's glass** is measured over a white sky, the worst photo there is: the least
+  opacity of the tint at which the name (white), the date (white at 0.85, no longer Muted, which
+  is opaque and would have needed an all but black glass) reach 5:1 and the glyphs and the
+  accent of a heart that is on reach 3.5:1, whatever the material below has made of the photo.
+- **The proof** is a sweep, not a list: 4 913 uniform photos on a grid of the sRGB cube and
+  6 000 random three-band photos, in both appearances, with and without Increase Contrast, each
+  composed the way the screen does it (halos at any strength over one another, a card at any
+  opacity, the fade to the previous photo's light, the viewer's glass over white). The check
+  prints the worst case; `checkKeoColoursRead` holds the inks `PhotoLight` reasons about to the
+  asset catalog.
+- **One light per photo**, kept by path in `PhotoLight.Cache` (512 entries): the carousel and
+  the viewer come back to the same covers on every turn and every page.
+- **Movement.** A new photo's light fades in over the old one, in a second on Home (the years of
+  the front page), 0.6 s in the viewer (paging). A fade rather than an interpolation of the
+  colours, because a fade is the blend the check sweeps. With Reduce Motion it simply changes.
+- **Accessibility settings.** Reduce Transparency and Increase Contrast make every glass opaque
+  (the cards, the viewer's capsule, buttons and bar); Increase Contrast also draws the cards'
+  edge. Nothing breathes or drifts: the only motion is the fade on a change of photo.
+- **What did not change.** The other screens, the widget and the icon; no navigation
+  destination; nothing touches the NAS. On a video or a document the viewer is black, as the
+  player and Quick Look draw their own.
+
+To check by hand, on the device:
+
+1. Home in light then dark, on a day with memories: under the photo the page carries a pale
+   (light) or deep (dark) wash of its colours; the cards are glass over it. Tapping another year
+   fades the light into the next photo's in about a second.
+2. A snow photo, a night photo, a beach, a warm interior, a green landscape, a nearly grey photo:
+   every line under the photograph (titles, rows, the grey details, the accent glyphs, the
+   warning) reads comfortably; a vivid photo never turns the page into a poster.
+3. The viewer: opened on a photo, a deep glow of its colours above and below it, black behind
+   it; paging fades the glow to the next photo's. The name and the date stay readable over a
+   white sky in a portrait photo; the heart, once on, too. A video page is plain black.
+4. Settings › Accessibility › Display: Reduce Transparency, then Increase Contrast: the cards
+   and the viewer's glass turn opaque; Reduce Motion: the light changes without a fade.
+5. AX3: nothing overlaps more than before; the titles in SF Rounded wrap like the others.
+6. Out of the house, a photo whose thumbnail is not cached: the page stays on the grey light
+   until the thumbnail comes, and never on a colour from another photo.
 
 ### Catching up on a missed day
 
@@ -460,8 +536,11 @@ correcting. Looking at family photos is not that, and a black surface at noon in
 is a cinema, not a home. The brand had already voted anyway: `AccentColor` ships a light
 variant that had never once been rendered.
 
-**The viewer stays black**, pinned on itself and not at the app's root: a photo is looked at
-on black whatever the light in the room, and that is what Photos does.
+**The viewer stays dark**, pinned on itself and not at the app's root: a photo is looked at
+on a dark surround whatever the light in the room. It used to be plain black « as in Photos »;
+since Lumière, the black behind the photo stays, and only above and below it does the photo's
+own light glow, deep enough that it never competes with the picture (see « The photograph's
+light »).
 
 What had to change: the timeline rail painted in `.white` on a background assumed black, it
 paints in `.primary`; the mascot, cream on white, would be invisible, so it became a

@@ -76,6 +76,10 @@ struct HomeView: View {
     /// Each cover's photograph reduced to a grid, keyed by path, as its thumbnail arrives:
     /// what the veils under the text are measured on.
     @State private var tones: [String: ReadableVeil.Tone] = [:]
+    /// The same covers' light, which tints the page under the photograph (Lumière).
+    @State private var lights: [String: PhotoLight.Light] = [:]
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorContrast
     @State private var heroSize: CGSize = .zero
     @State private var topBlock: CGRect = .zero
     @State private var captionBlock: CGRect = .zero
@@ -165,7 +169,7 @@ struct HomeView: View {
                 top
                 LazyVStack(alignment: .leading, spacing: 28) {
                     if let summary, summary.isEmpty {
-                        WelcomeCard(reachable: store.client != nil) {
+                        WelcomeCard(reachable: store.client != nil, palette: palette) {
                             indexer.start(client: client)
                         }
                     } else {
@@ -187,6 +191,11 @@ struct HomeView: View {
                 .padding(.top, 24)
                 .padding(.bottom, 24)
             }
+        }
+        .background {
+            LightField(palette: palette, base: PhotoLight.base(Contrast.Appearance(colorScheme)),
+                       layout: .home)
+                .ignoresSafeArea()
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
         // The photograph goes up under the status bar, so the page does too, and each of the
@@ -489,14 +498,34 @@ struct HomeView: View {
 
     private static let heroSpace = "hero"
 
-    private func keepTone(_ path: String, _ tone: ReadableVeil.Tone) {
+    private func keepTone(_ path: String, _ tone: ReadableVeil.Tone, _ light: PhotoLight.Light) {
         tones[path] = tone
+        lights[path] = light
+        Task { await PhotoLight.Cache.shared.keep(light, for: path) }
     }
 
-    /// Measured on the photograph on screen: the moment's cover, or the year's in turn.
+    /// The photograph on screen: the moment's cover, or the year's in turn.
+    private var heroCover: Item? {
+        switch lead {
+        case .memories: shown.flatMap { Self.cover(of: $0.items, at: rotation) }
+        case .moment(let moment): moment.cover
+        case .plain: nil
+        }
+    }
+
+    /// The light of the photograph on screen, made safe for this appearance's text. The plain
+    /// grey one until its thumbnail has been measured, and on a page without a photograph.
+    private var palette: PhotoLight.Palette {
+        let look = Contrast.Appearance(colorScheme)
+        let increased = colorContrast == .increased
+        guard summary?.isEmpty == false, let cover = heroCover, let light = lights[cover.path] else {
+            return .plain(look, increased: increased)
+        }
+        return PhotoLight.palette(for: light, look, increased: increased)
+    }
+
     private func measuredVeils(moment: FrontPage.Moment?) -> FrontPage.Veils? {
-        let cover = moment?.cover ?? shown.flatMap { Self.cover(of: $0.items, at: rotation) }
-        guard let cover, let tone = tones[cover.path], heroSize.height > 0 else { return nil }
+        guard let cover = heroCover, let tone = tones[cover.path], heroSize.height > 0 else { return nil }
         // From the top edge: the status bar is white text on the photograph too.
         let top = CGRect(x: 0, y: 0, width: heroSize.width, height: topBlock.maxY)
         return FrontPage.veils(over: tone, frame: heroSize, top: top, caption: captionBlock)
@@ -588,6 +617,7 @@ struct HomeView: View {
                 eyebrow("DERNIER MOMENT")
                 Text(moment.title)
                     .font(.largeTitle.bold())
+                    .fontDesign(.rounded)
                     .foregroundStyle(.white)
                 Text(momentSubtitle(moment))
                     .font(.subheadline)
@@ -600,6 +630,7 @@ struct HomeView: View {
                 eyebrow(shownDay.map { "LE \($0.label.uppercased())" } ?? "CE JOUR-LÀ")
                 Text(HumanDate.yearsAgo(from: shown.items.first?.captureDate ?? Date()))
                     .font(.largeTitle.bold())
+                    .fontDesign(.rounded)
                     .foregroundStyle(.white)
                 Text(subtitle(for: shown))
                     .font(.subheadline)
@@ -792,7 +823,7 @@ struct HomeView: View {
         // would hide the very line that explains where the pins went.
         if !pins.isEmpty || !missingPins.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Épinglés").font(.title3.bold())
+                Text("Épinglés").font(.title3.bold()).fontDesign(.rounded)
                 if !pins.isEmpty {
                     ScrollView(.horizontal) {
                         // `HStack`, not `LazyHStack`: a lazy stack only measures what it has
@@ -805,7 +836,8 @@ struct HomeView: View {
                                 NavigationLink(value: BrowserSource.folder(folder)) {
                                     FolderCard(folder: folder, stats: folderStats[folder.path],
                                                covers: pinCovers[folder.path] ?? [],
-                                               client: client, width: 150)
+                                               client: client, width: 150, filled: false)
+                                        .lightCard(palette, radius: Theme.Radius.card)
                                 }
                                 .buttonStyle(.plain)
                                 // Pinning happens in Parcourir by long press; unpinning had no
@@ -865,7 +897,7 @@ struct HomeView: View {
     private var latest: some View {
         if !recent.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Dernières photos").font(.title3.bold())
+                Text("Dernières photos").font(.title3.bold()).fontDesign(.rounded)
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 3) {
                         ForEach(recent) { item in
@@ -896,14 +928,12 @@ struct HomeView: View {
     private var places: some View {
         if summary?.isEmpty == false {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Lieux").font(.title3.bold())
+                Text("Lieux").font(.title3.bold()).fontDesign(.rounded)
                 Button { mapping = PlacesRequest() } label: {
                     LibraryRow(icon: "map", title: "Carte", detail: placesDetail)
                 }
                 .buttonStyle(.plain)
-                .background(.quaternary.opacity(0.4),
-                            in: RoundedRectangle(cornerRadius: Theme.Radius.panel,
-                                                 style: .continuous))
+                .lightCard(palette, radius: Theme.Radius.panel)
             }
         }
     }
@@ -933,7 +963,7 @@ struct HomeView: View {
         if !arrivals.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Text("Derniers ajouts").font(.title3.bold())
+                    Text("Derniers ajouts").font(.title3.bold()).fontDesign(.rounded)
                     // The one place in the app that announces a document's arrival: « N
                     // fichiers à lire » only speaks of dates, and a document has none.
                     if unseenArrivals > 0 {
@@ -974,9 +1004,7 @@ struct HomeView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .background(.quaternary.opacity(0.4),
-                            in: RoundedRectangle(cornerRadius: Theme.Radius.panel,
-                                                 style: .continuous))
+                .lightCard(palette, radius: Theme.Radius.panel)
             }
             // The marker advances once the shelf has been shown. The figure displayed,
             // though, comes from a read made earlier: the badge thus stays visible through
@@ -1017,7 +1045,7 @@ struct HomeView: View {
     private var tidy: some View {
         if summary?.isEmpty == false {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Ranger").font(.title3.bold())
+                Text("Ranger").font(.title3.bold()).fontDesign(.rounded)
                 VStack(spacing: 0) {
                     // A cover, like the viewer: nothing is pushed, so no destination is declared.
                     Button {
@@ -1060,9 +1088,7 @@ struct HomeView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .background(.quaternary.opacity(0.4),
-                            in: RoundedRectangle(cornerRadius: Theme.Radius.panel,
-                                                 style: .continuous))
+                .lightCard(palette, radius: Theme.Radius.panel)
             }
         }
     }
@@ -1074,7 +1100,7 @@ struct HomeView: View {
     /// rows in the text colour. The glyphs keep the accent on their own.
     private var library: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Bibliothèque").font(.title3.bold())
+            Text("Bibliothèque").font(.title3.bold()).fontDesign(.rounded)
             VStack(spacing: 0) {
                 // The machinery used to be in the sort menu of every folder. It belongs in
                 // one room, where its state is visible at a glance instead of being
@@ -1108,8 +1134,7 @@ struct HomeView: View {
                 .menuStyle(.button)
                 .buttonStyle(.plain)
             }
-            .background(.quaternary.opacity(0.4),
-                        in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
+            .lightCard(palette, radius: Theme.Radius.panel)
         }
     }
 
@@ -1346,7 +1371,7 @@ private struct HeroPhoto: View {
     let client: FreeboxClient
     /// The first thumbnail to arrive, reduced to the grid the veils are measured on. Never the
     /// original: the 400 px one is already decoded, and a few dozen patches is all it takes.
-    let onTone: (String, ReadableVeil.Tone) -> Void
+    let onTone: (String, ReadableVeil.Tone, PhotoLight.Light) -> Void
 
     /// Long side, in pixels: a landscape photo filling a portrait frame of 420 × 530 pt at 3x.
     private static let side: CGFloat = 1600
@@ -1386,11 +1411,11 @@ private struct HeroPhoto: View {
 
     private func measure(_ image: UIImage) async -> Bool {
         guard let cgImage = image.cgImage,
-              let tone = await Task.detached(priority: .userInitiated, operation: {
-                  ReadableVeil.tone(of: cgImage)
+              let measured = await Task.detached(priority: .userInitiated, operation: {
+                  ReadableVeil.tone(of: cgImage).map { ($0, PhotoLight.light(of: $0)) }
               }).value,
               !Task.isCancelled else { return false }
-        onTone(item.path, tone)
+        onTone(item.path, measured.0, measured.1)
         return true
     }
 }
@@ -1398,6 +1423,7 @@ private struct HeroPhoto: View {
 /// the mark is allowed — never on a screen that has photos on it, where the photos win.
 private struct WelcomeCard: View {
     let reachable: Bool
+    let palette: PhotoLight.Palette
     let start: () -> Void
 
     var body: some View {
@@ -1430,8 +1456,7 @@ private struct WelcomeCard: View {
         }
         .frame(maxWidth: .infinity)
         .padding(24)
-        .background(.quaternary.opacity(0.4),
-                    in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
+        .lightCard(palette, radius: Theme.Radius.panel)
     }
 }
 

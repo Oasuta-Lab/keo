@@ -49,6 +49,10 @@ struct ViewerView: View {
     /// Read once per photo from a prefix of the file, so paging back and forth under the
     /// panel does not fetch the same bytes again.
     @State private var details: [Item.ID: PhotoDetails] = [:]
+    /// Each photo's light, read from its thumbnail as it comes on screen (Lumière).
+    @State private var lights: [Item.ID: PhotoLight.Light] = [:]
+    @Environment(\.colorSchemeContrast) private var colorContrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     /// The dismiss drag rewrites `drag` on every touch frame and the body reads `current`
     /// several times per pass; a linear scan of a 14 600-item folder does not fit in a frame.
@@ -78,6 +82,9 @@ struct ViewerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+            LightField(palette: palette, base: PhotoLight.base(.dark), layout: .viewer)
+                .opacity(1 - progress)
+                .ignoresSafeArea()
             pager
                 .offset(y: drag.height)
                 .scaleEffect(shrink)
@@ -129,6 +136,7 @@ struct ViewerView: View {
             livePlaying = false
         }
         .task(id: currentID) { await readMarks() }
+        .task(id: currentID) { await readLight() }
         // An undo while the photo is open must move the heart back too.
         .onChange(of: undoer.revision) { _, _ in
             Task {
@@ -141,6 +149,38 @@ struct ViewerView: View {
         // was making the whole gallery a home cinema at noon.
         .preferredColorScheme(.dark)
         .statusBarHidden()
+    }
+
+    /// The viewer is dark in every appearance, so its light is always the dark one. A video
+    /// or a document keeps the plain black: the player and Quick Look draw their own.
+    private var palette: PhotoLight.Palette {
+        let increased = colorContrast == .increased
+        guard let current, current.kind == .image, let light = lights[current.id] else {
+            return PhotoLight.Palette(top: .zero, middle: .zero, bottom: .zero, card: .zero)
+        }
+        return PhotoLight.palette(for: light, .dark, increased: increased)
+    }
+
+    /// Opaque under Reduce Transparency and Increase Contrast; otherwise as little of the tint
+    /// as keeps the chrome readable over the whitest photo.
+    private func glass(_ tint: SIMD3<Double>) -> Double {
+        reduceTransparency || colorContrast == .increased ? 1 : PhotoLight.glass(tint)
+    }
+
+    /// From the grid's thumbnail, almost always already decoded, never from the original.
+    private func readLight() async {
+        guard let current, current.kind == .image, lights[current.id] == nil else { return }
+        if let kept = await PhotoLight.Cache.shared.light(for: current.path) {
+            lights[current.id] = kept
+            return
+        }
+        guard let thumb = await ThumbnailPipeline.shared.thumbnail(for: current, client: client),
+              let cgImage = thumb.cgImage, !Task.isCancelled else { return }
+        guard let light = await Task.detached(priority: .userInitiated, operation: {
+            ReadableVeil.tone(of: cgImage).map(PhotoLight.light(of:))
+        }).value else { return }
+        await PhotoLight.Cache.shared.keep(light, for: current.path)
+        lights[current.id] = light
     }
 
     private func readMarks() async {
@@ -258,7 +298,7 @@ struct ViewerView: View {
     /// Top: only what must not be thumb-reachable — closing, and knowing what you are looking at.
     private var chrome: some View {
         HStack(spacing: 12) {
-            Button { dismiss() } label: { Glyph("xmark") }
+            Button { dismiss() } label: { Glyph("xmark", tint: palette.top, glass: glass(palette.top)) }
                 .accessibilityLabel("Fermer")
 
             Spacer(minLength: 0)
@@ -269,23 +309,25 @@ struct ViewerView: View {
                         .font(.footnote.weight(.medium))
                         .lineLimit(1)
                         .truncationMode(.middle)
+                    // A white at 0.85 rather than Muted: the grey is opaque, and to read at 5:1
+                    // over a white sky it would need a glass that is all but black.
                     if let caption {
                         Text(caption.text)
                             .font(.caption2)
-                            .foregroundStyle(Theme.muted)
+                            .foregroundStyle(.white.opacity(PhotoLight.caption))
                     }
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .background(.ultraThinMaterial, in: Capsule())
+                .background { TintedGlass(shape: Capsule(), tint: palette.top, opacity: glass(palette.top)) }
             }
 
             Spacer(minLength: 0)
 
             // The swipe up is invisible to VoiceOver and to anyone who does not know it is
             // there; the button is the same door, and it balances the close button.
-            Button { showingInfo = true } label: { Glyph("info") }
+            Button { showingInfo = true } label: { Glyph("info", tint: palette.top, glass: glass(palette.top)) }
                 .accessibilityLabel("Infos")
                 .disabled(current == nil)
         }
@@ -353,7 +395,8 @@ struct ViewerView: View {
             cluster
         }
             .modifier(BarSurface(shape: barShape, morphing: morphing,
-                                 id: "cluster", in: glassSpace))
+                                 id: "cluster", in: glassSpace,
+                                 tint: palette.bottom, glass: glass(palette.bottom)))
             .frame(maxWidth: .infinity)
             // An overlay is positioned, not laid out against its siblings, so the bubble
             // appearing cannot move the capsule. The no-shift rule stops being a discipline
@@ -363,7 +406,8 @@ struct ViewerView: View {
                 if hasLive {
                     liveButton
                         .modifier(BarSurface(shape: AnyShape(Circle()), morphing: morphing,
-                                             id: "live", in: glassSpace))
+                                             id: "live", in: glassSpace,
+                                             tint: palette.bottom, glass: glass(palette.bottom)))
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
@@ -513,34 +557,64 @@ private struct ActionGlyph: View {
 
 /// Liquid Glass on iOS 26, the same geometry in material below it. `glassEffectID` lets the
 /// Live bubble morph out of the capsule instead of popping into existence.
+///
+/// The photo's tint is laid inside the glass, under the glyphs: whatever the glass makes of a
+/// white sky behind it, the tint at `glass` keeps them readable (`PhotoLight.glass`).
 private struct BarSurface: ViewModifier {
     let shape: AnyShape
     let morphing: Bool
     let id: String
     let space: Namespace.ID
+    let tint: SIMD3<Double>
+    let glass: Double
 
-    init(shape: AnyShape, morphing: Bool, id: String, in space: Namespace.ID) {
+    init(shape: AnyShape, morphing: Bool, id: String, in space: Namespace.ID,
+         tint: SIMD3<Double>, glass: Double) {
         self.shape = shape
         self.morphing = morphing
         self.id = id
         self.space = space
+        self.tint = tint
+        self.glass = glass
     }
 
     func body(content: Content) -> some View {
+        let tinted = content.background(Color(light: tint).opacity(glass), in: shape)
         if #available(iOS 26.0, *), morphing {
-            content
+            tinted
                 .glassEffect(.regular.interactive(), in: shape)
                 .glassEffectID(id, in: space)
         } else {
-            content.background(.ultraThinMaterial, in: shape)
+            tinted.background(.ultraThinMaterial, in: shape)
+        }
+    }
+}
+
+/// A material with the photo's tint over it, at the opacity that carries the chrome's text
+/// over the whitest photo: the material blurs, the tint guarantees.
+private struct TintedGlass<S: Shape>: View {
+    let shape: S
+    let tint: SIMD3<Double>
+    let opacity: Double
+
+    var body: some View {
+        ZStack {
+            shape.fill(.ultraThinMaterial)
+            shape.fill(Color(light: tint).opacity(opacity))
         }
     }
 }
 
 private struct Glyph: View {
     let name: String
+    let tint: SIMD3<Double>
+    let glass: Double
 
-    init(_ name: String) { self.name = name }
+    init(_ name: String, tint: SIMD3<Double>, glass: Double) {
+        self.name = name
+        self.tint = tint
+        self.glass = glass
+    }
 
     /// 20 pt of symbol in 12 pt of padding clears the 44 pt floor Apple's guidelines set for
     /// a tap target — an earlier cut sat at about 37.
@@ -550,7 +624,7 @@ private struct Glyph: View {
             .foregroundStyle(.white)
             .frame(width: 20, height: 20)
             .padding(12)
-            .background(.ultraThinMaterial, in: Circle())
+            .background { TintedGlass(shape: Circle(), tint: tint, opacity: glass) }
             .contentShape(Circle())
     }
 }
@@ -648,7 +722,9 @@ private struct ImagePage: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            // Clear, so the photo's light shows above and below it; the viewer's root keeps
+            // the black behind.
+            Color.clear
             if let image {
                 ZoomableImage(image: image, zoomed: $zoomed)
                     .opacity(playing ? 0 : 1)
