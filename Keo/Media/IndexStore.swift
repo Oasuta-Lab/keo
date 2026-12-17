@@ -4081,7 +4081,7 @@ actor IndexStore {
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
         try prepare("""
-            SELECT d.path, fi.name, fi.size, fi.capture, fi.kind, fi.cid, fi.geo, fi.lat, fi.lon,
+            SELECT \(Self.yearColumns),
                    EXISTS (SELECT 1 FROM favourite f
                            WHERE f.path = d.path || '/' || fi.name AND f.size = fi.size)
             FROM file fi JOIN folder d ON d.id = fi.folder_id
@@ -4094,25 +4094,188 @@ actor IndexStore {
         var items: [Item] = []
         var favourites: Set<Item.ID> = []
         while sqlite3_step(statement) == SQLITE_ROW {
-            guard let folder = sqlite3_column_text(statement, 0),
-                  let name = sqlite3_column_text(statement, 1) else { continue }
-            var item = Item(path: String(cString: folder) + "/" + String(cString: name),
-                            name: String(cString: name), isDirectory: false,
-                            size: sqlite3_column_int64(statement, 2), modified: nil,
-                            mimeType: Item.Kind(code: Int(sqlite3_column_int64(statement, 4)))?
-                                .mimeHint,
-                            captureDate: Date(timeIntervalSince1970: sqlite3_column_double(statement, 3)))
-            if let raw = sqlite3_column_text(statement, 5) { item.contentID = String(cString: raw) }
-            if sqlite3_column_type(statement, 6) != SQLITE_NULL {
-                item.place = sqlite3_column_int64(statement, 6) == 1
-                    ? .at(latitude: sqlite3_column_double(statement, 7),
-                          longitude: sqlite3_column_double(statement, 8))
-                    : .nowhere
-            }
+            guard let item = Self.yearItem(statement, from: 0) else { continue }
             if sqlite3_column_int64(statement, 9) == 1 { favourites.insert(item.id) }
             items.append(item)
         }
         return (items, favourites)
+    }
+
+    /// The nine columns `yearMedia` and `yearShelves` read a file with, from `first`: folder
+    /// path, name, size, capture, kind, content id, and the position as the index knows it.
+    private static let yearColumns = "d.path, fi.name, fi.size, fi.capture, fi.kind, fi.cid, fi.geo, fi.lat, fi.lon"
+
+    private static func yearItem(_ statement: OpaquePointer?, from first: Int32) -> Item? {
+        guard let folder = sqlite3_column_text(statement, first),
+              let name = sqlite3_column_text(statement, first + 1) else { return nil }
+        var item = Item(path: String(cString: folder) + "/" + String(cString: name),
+                        name: String(cString: name), isDirectory: false,
+                        size: sqlite3_column_int64(statement, first + 2), modified: nil,
+                        mimeType: Item.Kind(code: Int(sqlite3_column_int64(statement, first + 4)))?
+                            .mimeHint,
+                        captureDate: Date(timeIntervalSince1970: sqlite3_column_double(statement, first + 3)))
+        if let raw = sqlite3_column_text(statement, first + 5) { item.contentID = String(cString: raw) }
+        if sqlite3_column_type(statement, first + 6) != SQLITE_NULL {
+            item.place = sqlite3_column_int64(statement, first + 6) == 1
+                ? .at(latitude: sqlite3_column_double(statement, first + 7),
+                      longitude: sqlite3_column_double(statement, first + 8))
+                : .nowhere
+        }
+        return item
+    }
+
+    /// What `yearShelves` last returned, and the state of the database it was read from. Home
+    /// reloads on every revision and on every turn of the indexer, and most of those change
+    /// nothing a year card says.
+    private var shelfCache: (stamp: [Int64], floor: Int, shelves: [YearShelf])?
+
+    /// Every year holding a dated photo or video, oldest first, as Home's shelf of years shows
+    /// it. Same rows as `yearMedia` and `years()`: capture date only, no hidden Live Photo
+    /// half, nothing from the « À supprimer » pile.
+    ///
+    /// Two passes over `file` — the day tallies, then the photos of each year's busiest day —
+    /// and one lookup per favourite, instead of every row of every year. Read again only when
+    /// something was written since, by this connection (`total_changes`) or another
+    /// (`data_version`). `busiestFloor` is `YearStory.busiestDayFloor`, passed in so the
+    /// threshold stays the story's.
+    func yearShelves(busiestFloor: Int) throws -> [YearShelf] {
+        try open()
+        let stamp = [sqlite3_total_changes64(db), try scalar("PRAGMA data_version") ?? 0]
+        if let shelfCache, shelfCache.stamp == stamp, shelfCache.floor == busiestFloor {
+            return shelfCache.shelves
+        }
+        let calendar = Calendar.current
+
+        struct Tally {
+            var photos = 0, videos = 0
+            var months: [Int: Int] = [:]
+            /// Media per day, keyed yyyymmdd.
+            var days: [Int: Int] = [:]
+            /// Photos per day: a busiest day of videos alone has no photo to show.
+            var dayPhotos: [Int: Int] = [:]
+        }
+        var tallies: [Int: Tally] = [:]
+        do {
+            var statement: OpaquePointer?
+            defer { sqlite3_finalize(statement) }
+            // The local day, as `years()` reads the local year: the two must agree on which
+            // year a photo of New Year's Eve belongs to.
+            try prepare("""
+                SELECT CAST(strftime('%Y%m%d', capture, 'unixepoch', 'localtime') AS INTEGER),
+                       sum(kind = 1), sum(kind = 2)
+                FROM file WHERE kind IN (1, 2) AND capture IS NOT NULL AND live = 0
+                  AND \(Self.keptByID())
+                GROUP BY 1
+                """, into: &statement)
+            while sqlite3_step(statement) == SQLITE_ROW {
+                let day = Int(sqlite3_column_int64(statement, 0))
+                let photos = Int(sqlite3_column_int64(statement, 1))
+                let videos = Int(sqlite3_column_int64(statement, 2))
+                let year = day / 10_000, month = day / 100 % 100
+                tallies[year, default: Tally()].photos += photos
+                tallies[year, default: Tally()].videos += videos
+                tallies[year, default: Tally()].months[month, default: 0] += photos + videos
+                tallies[year, default: Tally()].days[day] = photos + videos
+                tallies[year, default: Tally()].dayPhotos[day] = photos
+            }
+        }
+
+        var covers: [Int: Item] = [:]
+        func later(_ a: Item, than b: Item) -> Bool {
+            (a.captureDate!, a.path) > (b.captureDate!, b.path)
+        }
+        // The latest favourite photo of each year, from the favourites rather than the files:
+        // there are a few dozen of them, and the identity index finds each one.
+        do {
+            var statement: OpaquePointer?
+            defer { sqlite3_finalize(statement) }
+            try prepare("""
+                SELECT \(Self.yearColumns)
+                FROM favourite f CROSS JOIN file fi CROSS JOIN folder d
+                WHERE fi.name = f.name AND fi.size = f.size AND d.id = fi.folder_id
+                  AND d.path || '/' || fi.name = f.path
+                  AND fi.kind = 1 AND fi.live = 0 AND fi.capture IS NOT NULL AND \(Self.kept())
+                """, into: &statement)
+            while sqlite3_step(statement) == SQLITE_ROW {
+                guard let item = Self.yearItem(statement, from: 0), let date = item.captureDate else { continue }
+                let year = calendar.component(.year, from: date)
+                guard tallies[year] != nil else { continue }
+                if let held = covers[year], !later(item, than: held) { continue }
+                covers[year] = item
+            }
+        }
+
+        // The middle photo of each remaining year's busiest day, in one pass: the file table
+        // drives (`CROSS JOIN`), and each row is checked against a handful of spans.
+        var spans: [(year: Int, start: Date, end: Date)] = []
+        for (year, tally) in tallies where covers[year] == nil {
+            guard let day = YearShelf.record(tally.days, floor: busiestFloor),
+                  tally.dayPhotos[day, default: 0] > 0,
+                  let start = calendar.date(from: DateComponents(year: day / 10_000, month: day / 100 % 100,
+                                                                 day: day % 100)),
+                  let end = calendar.date(byAdding: .day, value: 1, to: start) else { continue }
+            spans.append((year, start, end))
+        }
+        if !spans.isEmpty {
+            var statement: OpaquePointer?
+            defer { sqlite3_finalize(statement) }
+            let values = Array(repeating: "(?, ?, ?)", count: spans.count).joined(separator: ", ")
+            try prepare("""
+                WITH span(annee, lo, hi) AS (VALUES \(values))
+                SELECT span.annee, \(Self.yearColumns)
+                FROM file fi CROSS JOIN span JOIN folder d ON d.id = fi.folder_id
+                WHERE fi.kind = 1 AND fi.live = 0 AND fi.capture >= span.lo AND fi.capture < span.hi
+                  AND \(Self.kept())
+                """, into: &statement)
+            for (index, span) in spans.enumerated() {
+                let base = Int32(index * 3)
+                sqlite3_bind_int64(statement, base + 1, Int64(span.year))
+                sqlite3_bind_double(statement, base + 2, span.start.timeIntervalSince1970)
+                sqlite3_bind_double(statement, base + 3, span.end.timeIntervalSince1970)
+            }
+            var days: [Int: [Item]] = [:]
+            while sqlite3_step(statement) == SQLITE_ROW {
+                guard let item = Self.yearItem(statement, from: 1) else { continue }
+                days[Int(sqlite3_column_int64(statement, 0)), default: []].append(item)
+            }
+            for (year, photos) in days {
+                let ordered = photos.sorted { later($1, than: $0) }
+                covers[year] = ordered[ordered.count / 2]
+            }
+        }
+
+        // What is left — a year with no record day — opens on its first photo.
+        for (year, tally) in tallies where covers[year] == nil && tally.photos > 0 {
+            guard let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1)),
+                  let end = calendar.date(from: DateComponents(year: year + 1, month: 1, day: 1)) else { continue }
+            var statement: OpaquePointer?
+            defer { sqlite3_finalize(statement) }
+            try prepare("""
+                SELECT \(Self.yearColumns)
+                FROM file fi JOIN folder d ON d.id = fi.folder_id
+                WHERE fi.kind = 1 AND fi.live = 0 AND \(Self.kept())
+                  AND fi.capture = (SELECT min(capture) FROM file
+                                    WHERE kind = 1 AND live = 0 AND capture >= ?1 AND capture < ?2
+                                      AND \(Self.keptByID()))
+                """, into: &statement)
+            sqlite3_bind_double(statement, 1, start.timeIntervalSince1970)
+            sqlite3_bind_double(statement, 2, end.timeIntervalSince1970)
+            var first: Item?
+            while sqlite3_step(statement) == SQLITE_ROW {
+                guard let item = Self.yearItem(statement, from: 0) else { continue }
+                if let held = first, !later(held, than: item) { continue }
+                first = item
+            }
+            covers[year] = first
+        }
+
+        let shelves = tallies.keys.sorted().map { year in
+            let tally = tallies[year]!
+            return YearShelf(year: year, photos: tally.photos, videos: tally.videos,
+                             days: tally.days.count, months: tally.months, cover: covers[year])
+        }
+        shelfCache = (stamp, busiestFloor, shelves)
+        return shelves
     }
 
     private static let surpriseFilter =

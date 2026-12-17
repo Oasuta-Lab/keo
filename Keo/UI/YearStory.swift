@@ -206,13 +206,8 @@ enum YearStory {
     private static func strongMonths(_ byMonth: [Int: [Item]], total: Int, elapsed: Int,
                                      favourites: Set<Item.ID>, towns: [Item.ID: String],
                                      calendar: Calendar, locale: Locale) -> [Month] {
-        let share = Double(total) / Double(max(elapsed, 1))
-        let strong = byMonth
-            .filter { $0.value.count >= strongMonthFloor && Double($0.value.count) >= share * strongMonthRatio }
-            .sorted { ($0.value.count, -$0.key) > ($1.value.count, -$1.key) }
-            .prefix(strongMonthsShown)
-            .sorted { $0.key < $1.key }
-        return strong.map { month, items in
+        let strong = strongMonthNumbers(byMonth.mapValues(\.count), total: total, elapsed: elapsed)
+        return strong.compactMap { month in byMonth[month].map { (month, $0) } }.map { month, items in
             let byDay = Dictionary(grouping: items) { calendar.startOfDay(for: $0.captureDate!) }
             var sentence = capitalised(Chapter.media(photos: items.count { $0.kind == .image },
                                                      videos: items.count { $0.kind == .video }))
@@ -232,12 +227,25 @@ enum YearStory {
         }
     }
 
+    /// The months that stand out, in the order of the year: those holding at least
+    /// `strongMonthRatio` times their share of the `elapsed` months, and `strongMonthFloor`
+    /// photos; the fullest `strongMonthsShown` when more do. Shared with Home's shelf, so a
+    /// card never names a month the page would not.
+    static func strongMonthNumbers(_ counts: [Int: Int], total: Int, elapsed: Int) -> [Int] {
+        let share = Double(total) / Double(max(elapsed, 1))
+        return counts
+            .filter { $0.value >= strongMonthFloor && Double($0.value) >= share * strongMonthRatio }
+            .sorted { ($0.value, -$0.key) > ($1.value, -$1.key) }
+            .prefix(strongMonthsShown)
+            .map(\.key)
+            .sorted()
+    }
+
     private static func busiest(_ byDay: [Date: [Item]], favourites: Set<Item.ID>,
                                 calendar: Calendar, locale: Locale) -> Day? {
-        let ranked = byDay.sorted { $0.value.count > $1.value.count }
-        guard let top = ranked.first, top.value.count >= busiestDayFloor,
-              ranked.count < 2 || ranked[1].value.count < top.value.count else { return nil }
-        let items = top.value
+        guard let key = YearShelf.record(byDay.mapValues(\.count), floor: busiestDayFloor),
+              let items = byDay[key] else { return nil }
+        let top = (key: key, value: items)
         var sentence = capitalised(Chapter.media(photos: items.count { $0.kind == .image },
                                                  videos: items.count { $0.kind == .video }))
         if let hours = Chapter.hours(items.compactMap(\.captureDate), calendar: calendar) {
