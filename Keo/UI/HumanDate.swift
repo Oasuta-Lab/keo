@@ -11,7 +11,7 @@ import Foundation
 enum HumanDate {
     /// Spelled out up to twelve, then numerals — the French typographic rule, and the point at
     /// which a word stops reading faster than a figure.
-    private static let spelled = ["zéro", "un", "deux", "trois", "quatre", "cinq", "six",
+    static let spelled = ["zéro", "un", "deux", "trois", "quatre", "cinq", "six",
                                   "sept", "huit", "neuf", "dix", "onze", "douze"]
 
     /// "Il y a sept ans", "L'année dernière", "Cette année".
@@ -35,13 +35,14 @@ enum HumanDate {
 
     /// "Un mardi de juillet 2019" — the weekday carries more of a memory than the day number,
     /// which nobody remembers anyway.
-    static func story(_ day: Date, locale: Locale = .current,
+    /// Without the year where the page already shows it in big: « Un mardi de juillet ».
+    static func story(_ day: Date, year: Bool = true, locale: Locale = .current,
                       calendar: Calendar = .current) -> String {
         let weekday = formatter("EEEE", locale).string(from: day).lowercased(with: locale)
         let month = formatter("LLLL", locale).string(from: day).lowercased(with: locale)
-        let year = calendar.component(.year, from: day)
         // "Un" and not "Le": there were four Tuesdays that July and this is one of them.
-        return "Un \(weekday) \(of(month)) \(year)"
+        let told = "Un \(weekday) \(of(month))"
+        return year ? "\(told) \(calendar.component(.year, from: day))" : told
     }
 
     /// « de juillet », « d'août »: the elision French makes before a vowel. Only vowels: no

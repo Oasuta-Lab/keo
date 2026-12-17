@@ -105,6 +105,43 @@ enum FrontPage {
         lead != .plain && photoHeight > statusBar && scrolled < photoHeight - statusBar
     }
 
+    /// The pins' chapô: « Les quatre dossiers que tu as épinglés. »
+    static func pinsLine(_ count: Int) -> String? {
+        switch count {
+        case ..<1: return nil
+        case 1: return "Le dossier que tu as épinglé."
+        default:
+            let number = count < HumanDate.spelled.count ? HumanDate.spelled[count] : count.formatted()
+            return "Les \(number) dossiers que tu as épinglés."
+        }
+    }
+
+    /// The latest photos' chapô: « La plus récente a été prise hier. » Said from `when`,
+    /// so the shelf and the une never disagree on what « vendredi » means.
+    static func latestLine(_ day: Date, now: Date = Date(), locale: Locale = .current,
+                           calendar: Calendar = .current) -> String {
+        let said = when(day, now: now, locale: locale, calendar: calendar).lowercased(with: locale)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: day),
+                                           to: calendar.startOfDay(for: now)).day ?? 0
+        // « hier », « vendredi » stand alone; a date takes its article.
+        let told = (0...6).contains(days) ? said : "le " + said
+        return "La plus récente a été prise \(told)."
+    }
+
+    /// The page's last line: « 18 960 photos et 312 vidéos, de 2009 à 2026. Toutes sont
+    /// restées sur la Freebox. » From the dated photos only — the years they span are what
+    /// is claimed. The trash is a folder of the Freebox too, which is why « toutes » holds.
+    static func colophon(_ years: [YearTally]) -> String? {
+        let photos = years.reduce(0) { $0 + $1.photos }
+        let videos = years.reduce(0) { $0 + $1.videos }
+        guard photos + videos > 0, let first = years.map(\.year).min(),
+              let last = years.map(\.year).max() else { return nil }
+        let span = first == last ? "en \(first)" : "de \(first) à \(last)"
+        // Photo and vidéo are both feminine: « toutes » holds for any mix.
+        let all = photos + videos == 1 ? "Elle est restée" : "Toutes sont restées"
+        return "\(Plural.media(photos: photos, videos: videos)), \(span). \(all) sur la Freebox."
+    }
+
     /// When the moment was, the way someone would say it a few days later: « Aujourd'hui »,
     /// « Hier », a weekday within the week, then the date, with the year once it is another.
     static func when(_ day: Date, now: Date = Date(), locale: Locale = .current,

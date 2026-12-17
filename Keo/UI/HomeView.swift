@@ -117,6 +117,12 @@ struct HomeView: View {
     @ScaledMetric(relativeTo: .largeTitle) private var markHeight: CGFloat = 24
     /// The round buttons on the photograph. 38 pt drawn, 44 pt to the finger.
     @ScaledMetric(relativeTo: .body) private var bubble: CGFloat = 38
+    /// The memory's year, the une's title. Scaled with the text but capped: at AX3 it would
+    /// otherwise push the sentence under it off the photograph.
+    @ScaledMetric(relativeTo: .largeTitle) private var heroYear: CGFloat = 88
+    /// The town most of the shown year's photos were taken in, keyed by photo: what
+    /// `Chapter.opening` reads. Empty until named, and the sentence simply has no place.
+    @State private var towns: [Item.ID: String] = [:]
     @State private var showingIndexing = false
     /// Signing out drops a key that iCloud shares with the owner's other devices, so it is
     /// not a local undoable thing.
@@ -191,6 +197,14 @@ struct HomeView: View {
                         arrived
                     }
                     library
+                    if let colophon = summary.flatMap({ FrontPage.colophon($0.years) }) {
+                        Text(colophon)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.muted)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 8)
+                    }
                     // The one screen that asks to be reassured: this is the room you come to to
                     // see that everything is in its place.
                     SyncFootnote(reassures: true)
@@ -535,6 +549,10 @@ struct HomeView: View {
         .accessibilityElement(children: .contain)
         // Restarted by its own id on every change, so a manual swipe or a tapped year gets the
         // full dwell instead of being cut short by a timer that had kept running underneath.
+        .task(id: shown?.items.map(\.id)) {
+            guard moment == nil, let shown else { return }
+            await nameTowns(of: shown)
+        }
         .task(id: memoryYear) {
             guard moment == nil, memoriesByYear.count > 1, !reduceMotion else { return }
             turnStarted = Date()
@@ -630,8 +648,38 @@ struct HomeView: View {
             return "Dernier moment : \(moment.title), \(momentSubtitle(moment)). \(nothingLine)"
         }
         guard let shown else { return "Ce jour-là" }
-        let ago = HumanDate.yearsAgo(from: shown.items.first?.captureDate ?? Date())
-        return "\(title(of: shown.year)), \(ago), \(subtitle(for: shown))"
+        // The year once, in the title, and not again as a figure before the sentence.
+        return "\(title(of: shown.year)), \(ago(shown).lowercased()). "
+            + (opening(shown) ?? subtitle(for: shown))
+    }
+
+    /// « Il y a trois ans, jour pour jour »: only today's memories are the same day to the
+    /// day; a day picked in the calendar is not.
+    private func ago(_ group: FrontPage.Year) -> String {
+        let since = HumanDate.yearsAgo(from: group.items.first?.captureDate ?? Date())
+        return shownDay == nil ? since + ", jour pour jour" : since
+    }
+
+    private func opening(_ group: FrontPage.Year) -> String? {
+        Chapter.opening(group.items, towns: towns)
+    }
+
+    /// One geocoder question at most, for the spot most of the year's photos gather around,
+    /// and none at all when the index knows no position for half of them.
+    private func nameTowns(of group: FrontPage.Year) async {
+        let positions = (try? await IndexStore.shared.positions(of: group.items)) ?? [:]
+        guard let gathering = Chapter.gathering(positions, among: group.items.count) else {
+            towns = [:]
+            return
+        }
+        let lookup = await PlaceNamer.shared.name(latitude: gathering.latitude,
+                                                  longitude: gathering.longitude)
+        guard !Task.isCancelled, case .named(let label) = lookup,
+              let town = Chapter.town(of: label) else {
+            towns = [:]
+            return
+        }
+        towns = Dictionary(uniqueKeysWithValues: gathering.members.map { ($0, town) })
     }
 
     /// « Vendredi · 14 éléments ». The count comes with the pins' statistics, and is left out
@@ -683,13 +731,25 @@ struct HomeView: View {
                     .padding(.top, 8)
             } else if let shown {
                 eyebrow(shownDay.map { "LE \($0.label.uppercased())" } ?? "CE JOUR-LÀ")
-                Text(HumanDate.yearsAgo(from: shown.items.first?.captureDate ?? Date()))
-                    .font(.largeTitle.bold())
+                Text(String(shown.year))
+                    .font(.system(size: min(heroYear, 112), weight: .black, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .contentTransition(reduceMotion ? .identity : .numericText())
+                    // The rounded black sits high in its line box: without this the eyebrow
+                    // floats a long way above the figure.
+                    .padding(.top, -8)
+                Text(ago(shown))
+                    .font(.title3.bold())
                     .fontDesign(.rounded)
                     .foregroundStyle(.white)
-                Text(subtitle(for: shown))
+                Text(opening(shown) ?? subtitle(for: shown))
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(FrontPage.Ink.detail.opacity))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
             }
         }
         .shadow(color: .black.opacity(0.35), radius: 6)
@@ -870,6 +930,22 @@ struct HomeView: View {
         }
     }
 
+    /// A section's title and the sentence under it, read by VoiceOver as one header: the
+    /// chapô says what the section is, so it belongs with the title rather than after it.
+    private func sectionHead(_ title: String, chapo: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.title3.bold()).fontDesign(.rounded)
+            if let chapo {
+                Text(chapo)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
     // MARK: Pinned
 
     @ViewBuilder
@@ -878,7 +954,7 @@ struct HomeView: View {
         // would hide the very line that explains where the pins went.
         if !pins.isEmpty || !missingPins.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Épinglés").font(.title3.bold()).fontDesign(.rounded)
+                sectionHead("Tes dossiers", chapo: FrontPage.pinsLine(pins.count))
                 if !pins.isEmpty {
                     ScrollView(.horizontal) {
                         // `HStack`, not `LazyHStack`: a lazy stack only measures what it has
@@ -952,7 +1028,8 @@ struct HomeView: View {
     private var latest: some View {
         if !recent.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Dernières photos").font(.title3.bold()).fontDesign(.rounded)
+                sectionHead("Dernières photos",
+                            chapo: recent.first?.captureDate.map { FrontPage.latestLine($0) })
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 3) {
                         ForEach(recent) { item in
@@ -1100,7 +1177,8 @@ struct HomeView: View {
     private var tidy: some View {
         if summary?.isEmpty == false {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Ranger").font(.title3.bold()).fontDesign(.rounded)
+                sectionHead("Ranger", chapo: "Photo par photo, ou en comparant celles qui se "
+                            + "ressemblent. Rien ne part dans la corbeille sans ton feu vert.")
                 VStack(spacing: 0) {
                     // A cover, like the viewer: nothing is pushed, so no destination is declared.
                     Button {
