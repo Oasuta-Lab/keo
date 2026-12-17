@@ -117,6 +117,7 @@ struct OnThisDayView: View {
 
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var dark: Bool { colorScheme == .dark }
     private var ground: Color {
@@ -186,12 +187,13 @@ struct OnThisDayView: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            // The short form rather than an ellipsis when the full one does not fit: a small
-            // widget at a large text size has room for one line under the year.
-            ViewThatFits(in: .vertical) {
-                agoLine(shot, toTheDay: true, compact: compact).lineLimit(2)
-                agoLine(shot, toTheDay: false, compact: compact).lineLimit(1)
-            }
+            // The short form rather than an ellipsis: a small widget past the xLarge text size
+            // has room for one line under the year, and « jour pour jour » was cut mid-word.
+            Text(WidgetManifest.ago(shot.year, now: entry.day,
+                                    toTheDay: !(compact && typeSize > .xLarge)))
+                .font(.system(compact ? .caption : .subheadline, design: .rounded).weight(.heavy))
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
             // Small has room for the year and how long ago; the folder and the count would
             // be cut to an ellipsis, which says less than leaving them out.
             if !compact, !shot.note.isEmpty {
@@ -208,13 +210,6 @@ struct OnThisDayView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity,
                alignment: family == .systemMedium ? .leading : .topLeading)
         .background(ground)
-    }
-
-    private func agoLine(_ shot: MemoryEntry.Shot, toTheDay: Bool, compact: Bool) -> some View {
-        Text(WidgetManifest.ago(shot.year, now: entry.day, toTheDay: toTheDay))
-            .font(.system(compact ? .caption : .subheadline, design: .rounded).weight(.heavy))
-            .minimumScaleFactor(0.8)
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The year once, then the rest: VoiceOver would otherwise read « deux mille vingt-trois »
