@@ -1419,10 +1419,9 @@ struct HomeView: View {
         await countPlaced()
         disk = try? await IndexStore.shared.capacity()
         // Off the main actor: grouping the whole library is a pure pass over every photo.
-        let threshold = SimilarTuning.threshold
         let tidy = await Task.detached(priority: .utility) { () -> (String, String?)? in
             guard let library = try? await SimilarLibrary.load() else { return nil }
-            return (library.summary(threshold: threshold), library.videoSummary())
+            return (library.summary(), library.videoSummary())
         }.value
         similar = tidy?.0
         videoCopies = tidy?.1

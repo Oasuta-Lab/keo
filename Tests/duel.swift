@@ -163,15 +163,15 @@ func checkDuel() async throws {
     var library = try await SimilarLibrary.load(index: index, prints: store)
     assert(library.photos.count == 9 && library.prints.count == 5,
            "les photos de l'index, sans la vidéo Live ; les empreintes relues — \(library.photos.count)")
-    var session = library.duel(threshold: SimilarGroups.threshold)
+    var session = library.duel()
     let kinds = session.groups.map(\.kind)
     assert(kinds == [.similar, .twins, .copies],
            "sur la vraie base : la rafale, les jumeaux HEIC/JPEG, les copies — \(kinds)")
     assert(session.groups[0].members == [s1, s2, s3, fav], "la rafale, sans la photo d'une heure après")
     assert(session.groups[1].members.map(\.path) == [twin.path, still.path], "— \(session.groups[1].members.map(\.path))")
-    assert(library.summary(threshold: SimilarGroups.threshold, locale: fr).hasPrefix("3 groupes · jusqu'à"),
-           "— \(library.summary(threshold: SimilarGroups.threshold, locale: fr))")
-    let scoped = library.duel(threshold: SimilarGroups.threshold, scope: [twin.path, copyJ.path])
+    assert(library.summary(locale: fr).hasPrefix("3 groupes · jusqu'à"),
+           "— \(library.summary(locale: fr))")
+    let scoped = library.duel(scope: [twin.path, copyJ.path])
     assert(scoped.groups.map(\.kind) == [.twins, .copies], "depuis la grille de Julien, ses deux groupes")
 
     func play(_ choice: SimilarDuel.Choice) async throws {
@@ -208,7 +208,7 @@ func checkDuel() async throws {
     index = IndexStore(directory: home)
     store = SimilarStore(directory: printsHome)
     library = try await SimilarLibrary.load(index: index, prints: store)
-    session = library.duel(threshold: SimilarGroups.threshold)
+    session = library.duel()
     assert(session.groups.isEmpty && session.alreadyDone == 2,
            "relancé : la rafale (trois gardées) et les copies (deux gardées) sont faites, "
            + "les jumeaux n'ont plus qu'une photo — \(session.groups.count) \(session.alreadyDone)")

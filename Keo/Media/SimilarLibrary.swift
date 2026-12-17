@@ -2,7 +2,7 @@ import Foundation
 
 /// What the duel and the home card both start from, read in one go: the library's photos as
 /// the index knows them (the pile left out, as everywhere), their prints, what is kept and what
-/// is protected. Groups are then a pure function of it, so moving the threshold costs nothing.
+/// is protected. Groups are then a pure function of it, recomputed in milliseconds.
 struct SimilarLibrary: Sendable {
     let photos: [Item]
     let prints: [PrintKey: PhotoPrint]
@@ -33,8 +33,8 @@ struct SimilarLibrary: Sendable {
 
     /// The groups a duel goes through: those touching `scope` (the whole library when `nil`),
     /// with at least one photo still open.
-    func duel(threshold: Float, scope: Set<String>? = nil) -> SimilarDuel {
-        var groups = SimilarGroups.make(photos, prints: prints, threshold: threshold)
+    func duel(scope: Set<String>? = nil) -> SimilarDuel {
+        var groups = SimilarGroups.make(photos, prints: prints)
         if let scope { groups = SimilarGroups.touching(scope, in: groups) }
         return SimilarDuel.make(groups: groups, kept: kept, protected: Set(protected.keys))
     }
@@ -45,8 +45,8 @@ struct SimilarLibrary: Sendable {
     }
 
     /// « 61 groupes · jusqu'à 1,2 Go ».
-    func summary(threshold: Float, locale: Locale = .current) -> String {
-        summary(of: duel(threshold: threshold), locale: locale)
+    func summary(locale: Locale = .current) -> String {
+        summary(of: duel(), locale: locale)
     }
 
     /// « 182 groupes · jusqu'à 18,2 Go », or `nil` when no copy is left to look at.

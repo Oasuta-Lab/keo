@@ -2028,17 +2028,14 @@ to the NAS is still the pile's own button, in the same recap.
   (A) and right (B), as told in « The face-off » below. Touching a photo enlarges it with the
   viewer's zoom and a « Gauche | Droite » switch; at home the original replaces the thumbnail.
 
-### Tuning the threshold
+### The threshold
 
-0.5 comes from one folder of one year, measured without looking at the photos. It has to be
-judged by eye before it is a constant, and that is the only reason a slider exists: CLAUDE.md
-§3 forbids a setting for a value that never changes, and this one has not been chosen yet. So
-it is a **debug-build calibration tool, not a preference** (`SimilarTuning`): no Settings
-screen, a « Voir les groupes · seuil 0,50 » button on the duel's first screen opening a sheet
-with a slider, every similar group with the distance between neighbours, and the pairs that
-missed by less than 0.15. The value is remembered so the duel uses what was just judged, and
-a release build only knows `SimilarGroups.threshold`. Once the owner settles it, the
-constant changes and `SimilarTuning` and the sheet go.
+0.5 came from one folder of one year, measured without looking at the photos, so for a while
+a debug-only sheet with a slider showed the groups and the near misses to judge it by eye. The
+owner settled on 0.5 (keo#10), and the slider, its sheet (`SimilarReview`) and the remembered
+value (`SimilarTuning`) are gone: `SimilarGroups.threshold` is a constant, as CLAUDE.md §3
+wants for a value that never changes. A debug build that had moved it leaves a
+`similarThreshold` key in its defaults, which nothing reads any more.
 
 ### Measured on the iPhone
 
@@ -2089,14 +2086,13 @@ decision, the deck's drop, and a notch when the last group is done.
 
 The intro is a page with a large figure (« 7 groupes de photos qui se ressemblent »), the end
 is the sort's recap with its own words (« Tout est départagé. ») and the empty screens are
-`EmptyPage`s. The threshold sheet, debug only, is a quiet link at the foot of the intro.
+`EmptyPage`s.
 
 ### Checking the duel by hand
 
 1. A folder with bursts (« Photos Pauline/2023 »), at home: … → « Comparer les photos
    similaires ». The print screen counts up in a large figure, then the intro gives the number
-   of groups, what can be freed and of which kinds; « Calibrer le seuil » (debug build) shows
-   the groups and the distances.
+   of groups, what can be freed and of which kinds.
 2. « Commencer »: two prints face to face on the photo's light, « Laquelle on garde ? », the
    day as a memory, and the sentence. In a burst it gives the seconds apart and, at home, the
    definitions; under each print the second it was taken, then format, definition, weight.

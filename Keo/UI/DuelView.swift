@@ -17,34 +17,6 @@ struct DuelRequest: Identifiable {
     let scope: Scope
 }
 
-/// The threshold while the owner tunes it by eye. A setting would break « no setting for a
-/// value that never changes » — but this value has not been chosen yet: it comes from a single
-/// folder, and only looking at real groups can settle it. So it is a debug-build tool and not
-/// a preference: no Settings screen, one slider in the review sheet, remembered so the duel
-/// uses what was just judged. Once a value is chosen it becomes `SimilarGroups.threshold`
-/// and this goes away; a release build never sees it.
-enum SimilarTuning {
-    #if DEBUG
-    private static let key = "similarThreshold"
-
-    static var threshold: Float {
-        get {
-            UserDefaults.standard.object(forKey: key) == nil
-                ? SimilarGroups.threshold : Float(UserDefaults.standard.double(forKey: key))
-        }
-        set {
-            if newValue == SimilarGroups.threshold {
-                UserDefaults.standard.removeObject(forKey: key)
-            } else {
-                UserDefaults.standard.set(Double(newValue), forKey: key)
-            }
-        }
-    }
-    #else
-    static var threshold: Float { SimilarGroups.threshold }
-    #endif
-}
-
 /// The duel, as a face-off: two prints side by side on the photograph's light, the question
 /// « Laquelle on garde ? », a sentence that says what sets them apart, and the answers in
 /// words. It only fills the « À supprimer » pile and `kept`; the one way to the NAS stays the
@@ -75,12 +47,10 @@ struct DuelView: View {
     @State private var phase = Phase.loading
     @State private var library: SimilarLibrary?
     @State private var duel: SimilarDuel?
-    @State private var threshold = SimilarTuning.threshold
     @State private var progress = SimilarityPass.Progress()
     @State private var reachable = false
     @State private var busy = false
     @State private var showingRecap = false
-    @State private var showingReview = false
     @State private var enlarged: SimilarDuel.Side?
     /// The haptics' triggers: a drop per decision, as in the deck, and a notch at the end.
     @State private var decisionsMade = 0
@@ -153,12 +123,6 @@ struct DuelView: View {
         .task(id: duel?.current?.a.id) { await readLight() }
         .onChange(of: undoer.revision) { _, _ in Task { await readPile() } }
         .onDisappear { if touchedPile { undoer.changed() } }
-        .sheet(isPresented: $showingReview, onDismiss: regroup) {
-            if let library {
-                SimilarReview(client: client, library: library, scope: scope,
-                              threshold: $threshold)
-            }
-        }
         .alert(videos ? "Vidéos en double" : "Photos similaires", isPresented: Binding(get: { failure != nil },
                                                          set: { if !$0 { failure = nil } })) {
             Button("OK") { failure = nil }
@@ -270,7 +234,6 @@ struct DuelView: View {
                     phase = .comparing
                     prefetch()
                 }
-                tuning
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
@@ -286,31 +249,12 @@ struct DuelView: View {
         return VStack(spacing: 0) {
             closeBar
             EmptyPage(title: words.title, lead: words.lead, hint: hint.isEmpty ? nil : hint) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Button("Fermer") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .foregroundStyle(Color("OnAccent"))
-                    tuning
-                }
+                Button("Fermer") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .foregroundStyle(Color("OnAccent"))
             }
         }
         .foregroundStyle(.white)
-    }
-
-    /// The debug-only way to the threshold, out of the way: a release build never shows it.
-    @ViewBuilder
-    private var tuning: some View {
-        #if DEBUG
-        if !videos {
-            Button("Calibrer le seuil (" + threshold.formatted(.number.precision(.fractionLength(2)))
-                   + ", debug)") {
-                showingReview = true
-            }
-            .font(.footnote)
-            .foregroundStyle(Theme.muted)
-            .frame(minHeight: 44)
-        }
-        #endif
     }
 
     private var closeBar: some View {
@@ -744,11 +688,8 @@ struct DuelView: View {
     }
 
     private func regroup() {
-        #if DEBUG
-        SimilarTuning.threshold = threshold
-        #endif
-        duel = videos ? library?.videoDuel() : library?.duel(threshold: threshold, scope: scope)
-        trace("duel groups=\(duel?.groups.count ?? 0) done=\(duel?.alreadyDone ?? 0) threshold=\(threshold)")
+        duel = videos ? library?.videoDuel() : library?.duel(scope: scope)
+        trace("duel groups=\(duel?.groups.count ?? 0) done=\(duel?.alreadyDone ?? 0)")
     }
 
     private func readPile() async {
@@ -964,115 +905,5 @@ private struct DuelVideo: View {
             }
         }
         .onDisappear { player?.pause() }
-    }
-}
-
-/// The groups as the threshold makes them, to judge by eye while it is being tuned: each
-/// similar group with the distance between neighbours, then the pairs that just missed. Debug
-/// builds only, with `SimilarTuning`.
-struct SimilarReview: View {
-    let client: FreeboxClient
-    let library: SimilarLibrary
-    let scope: Set<String>?
-    @Binding var threshold: Float
-
-    @Environment(\.dismiss) private var dismiss
-
-    /// How far above the threshold a pair still counts as « just missed ».
-    private static let margin: Float = 0.15
-    private static let shown = 80
-
-    var body: some View {
-        let groups = visibleGroups
-        let misses = nearMisses
-        NavigationStack {
-            List {
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Seuil : " + threshold.formatted(.number.precision(.fractionLength(2))))
-                            .font(.headline.monospacedDigit())
-                        Slider(value: $threshold, in: 0.2 ... 0.9, step: 0.01)
-                        Text(Plural.count(groups.count, "groupe de photos similaires", "groupes de photos similaires")
-                             + " · " + Plural.count(misses.count, "paire juste au-dessus", "paires juste au-dessus"))
-                            .font(.footnote)
-                            .foregroundStyle(Theme.muted)
-                        Text("Sous le seuil, deux voisines prises à moins d'une minute d'écart vont "
-                           + "dans le même groupe. 0,50 vient d'un seul dossier : regarde si les "
-                           + "groupes ressemblent à « la même scène ». Les jumeaux et les copies "
-                           + "ne dépendent pas du seuil.")
-                            .font(.caption)
-                            .foregroundStyle(Theme.muted)
-                        if threshold != SimilarGroups.threshold {
-                            Button("Revenir à " + SimilarGroups.threshold.formatted(.number.precision(.fractionLength(2)))) {
-                                threshold = SimilarGroups.threshold
-                            }
-                            .font(.footnote)
-                        }
-                    }
-                }
-                Section("Groupes") {
-                    ForEach(groups.prefix(Self.shown)) { group in
-                        strip(group.members, distances: distances(in: group))
-                    }
-                    if groups.count > Self.shown {
-                        Text("… et \(groups.count - Self.shown) autres").foregroundStyle(Theme.muted)
-                    }
-                }
-                Section("Juste au-dessus du seuil") {
-                    ForEach(Array(misses.prefix(Self.shown).enumerated()), id: \.offset) { _, link in
-                        strip([link.a, link.b], distances: [link.distance ?? 0])
-                    }
-                }
-            }
-            .navigationTitle("Groupes")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } }
-            }
-        }
-    }
-
-    private var scoped: [Item] {
-        guard let scope else { return library.photos }
-        return library.photos.filter { scope.contains($0.path) }
-    }
-
-    private var visibleGroups: [SimilarGroups.Group] {
-        SimilarGroups.make(scoped, prints: library.prints, threshold: threshold)
-            .filter { $0.kind == .similar }
-    }
-
-    private var nearMisses: [SimilarGroups.Link] {
-        SimilarGroups.links(scoped, prints: library.prints).filter { link in
-            guard let distance = link.distance else { return false }
-            return distance >= threshold && distance < threshold + Self.margin
-        }
-    }
-
-    private func distances(in group: SimilarGroups.Group) -> [Float] {
-        zip(group.members, group.members.dropFirst()).map { a, b in
-            guard let pa = library.prints[PrintKey(a)], let pb = library.prints[PrintKey(b)] else {
-                return .infinity
-            }
-            return pa.distance(to: pb)
-        }
-    }
-
-    private func strip(_ members: [Item], distances: [Float]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(Array(members.enumerated()), id: \.element.id) { index, item in
-                    Thumb(item: item, client: client, selected: nil, lookahead: [])
-                        .frame(width: 84, height: 84)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                    if index < distances.count {
-                        Text(distances[index].isFinite
-                             ? distances[index].formatted(.number.precision(.fractionLength(2))) : "—")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(distances[index] < threshold ? .primary : .secondary)
-                    }
-                }
-            }
-        }
     }
 }
