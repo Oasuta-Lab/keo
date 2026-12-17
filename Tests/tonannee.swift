@@ -56,7 +56,7 @@ func checkYearStory() async throws {
 
     // --- les chiffres --------------------------------------------------------------------
     assert(story.photos == 138 && story.videos == 1, "\(story.photos)/\(story.videos)")
-    assert(story.headline == "138 photos et une vidéo, sur 33 jours.",
+    assert(story.headline == "138 photos et une vidéo sur 33 jours.",
            "jours distincts, et « une » vidéo — \(story.headline)")
     assert(story.figures.map(\.label) == ["photos", "vidéo", "jours photographiés", "favori"],
            "\(story.figures.map(\.label))")
@@ -123,7 +123,7 @@ func checkYearStory() async throws {
     let running = YearStory.compose(items.filter { $0.captureDate! < at(9, 1) }, year: 2025,
                                     years: years, complete: true, today: at(8, 20),
                                     calendar: calendar, locale: french)!
-    assert(running.ongoing && running.headline.hasSuffix(" jusqu'ici.") && running.last.label == "La dernière, pour l'instant",
+    assert(running.ongoing && running.headline.hasSuffix(" jours, jusqu'ici.") && running.last.label == "La dernière, pour l'instant",
            "\(running.headline) / \(running.last.label)")
     assert(running.months.map(\.title) == ["Août"],
            "la part d'un mois se calcule sur les mois écoulés — \(running.months.map(\.title))")
