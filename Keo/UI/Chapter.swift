@@ -37,6 +37,11 @@ enum Chapter {
             }
         }
 
+        /// « le matin », « à midi »: after « toutes ».
+        var when: String {
+            self == .noon ? "à midi" : title.lowercased()
+        }
+
         fileprivate var from: String {
             switch self {
             case .night: "de la nuit"
@@ -183,6 +188,100 @@ enum Chapter {
         }
         let detail = folder(of: items).map { "« \($0) » : " + count } ?? capitalised(count)
         return when + ". " + detail + "."
+    }
+
+    /// « Le 10 août 2025 », « Du 10 au 12 août 2025 », « Du 28 juillet au 3 août 2025 »;
+    /// past two months, the months (« D'avril à juin 2025 »), past two years, the years.
+    static func span(from first: Date, to last: Date, calendar: Calendar = .current,
+                     locale: Locale = .current) -> String {
+        func format(_ template: String, _ date: Date) -> String {
+            let formatter = DateFormatter()
+            formatter.locale = locale
+            formatter.calendar = calendar
+            formatter.timeZone = calendar.timeZone
+            formatter.setLocalizedDateFormatFromTemplate(template)
+            return formatter.string(from: date).lowercased(with: locale)
+        }
+        func day(_ date: Date) -> String {
+            let number = calendar.component(.day, from: date)
+            return number == 1 ? "1er" : String(number)
+        }
+        let a = calendar.dateComponents([.year, .month], from: first)
+        let b = calendar.dateComponents([.year, .month], from: last)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: first),
+                                           to: calendar.startOfDay(for: last)).day ?? 0
+        let months = (b.year! - a.year!) * 12 + (b.month! - a.month!)
+        if days == 0 { return "Le \(day(first)) \(format("MMMMyyyy", first))" }
+        if months == 0 { return "Du \(day(first)) au \(day(last)) \(format("MMMMyyyy", last))" }
+        if days <= 62 {
+            let start = a.year == b.year ? format("MMMM", first) : format("MMMMyyyy", first)
+            return "Du \(day(first)) \(start) au \(day(last)) \(format("MMMMyyyy", last))"
+        }
+        if months > 24 { return "De \(a.year!) à \(b.year!)" }
+        let start = a.year == b.year ? format("LLLL", first) : format("LLLLyyyy", first)
+        return capitalised(HumanDate.of(start)) + " à " + format("LLLLyyyy", last)
+    }
+
+    /// A grid's chapô: « Du 10 au 12 août 2025. Quarante-huit photos, presque toutes
+    /// l'après-midi. » The dates only when every photo has one, or the span would leave some
+    /// out; the moment only from six photos on, when it holds four in five of them, and
+    /// « toutes » only when it holds every one.
+    static func summary(_ media: [Item], calendar: Calendar = .current,
+                        locale: Locale = .current) -> String? {
+        let photos = media.count { $0.kind == .image }
+        let videos = media.count { $0.kind == .video }
+        guard photos + videos > 0 else { return nil }
+        var count = capitalised(Chapter.media(photos: photos, videos: videos))
+        let dated = media.compactMap(\.captureDate)
+        guard dated.count == media.count, let first = dated.min(), let last = dated.max() else {
+            return count + "."
+        }
+        let byMoment = Dictionary(grouping: dated) { Moment(hour: calendar.component(.hour, from: $0)) }
+        if dated.count >= 6, let (moment, hits) = byMoment.max(by: { $0.value.count < $1.value.count }),
+           hits.count * 5 >= dated.count * 4 {
+            count += ", " + (hits.count == dated.count ? "toutes " : "presque toutes ") + moment.when
+        }
+        return span(from: first, to: last, calendar: calendar, locale: locale) + ". " + count + "."
+    }
+
+    /// One day cut into its moments, in the order it was lived: « Le matin », « L'après-midi ».
+    /// `media` comes earliest first, so each moment is one run of it; photos without a time
+    /// close the day under « Sans heure » rather than being placed in one.
+    static func momentSections(_ media: [Item], calendar: Calendar = .current) -> [MediaSection] {
+        var sections: [MediaSection] = []
+        var start = 0
+        var run: [Item] = []
+        var current: Moment??
+        func flush() {
+            guard let moment = current, !run.isEmpty else { return }
+            sections.append(MediaSection(id: moment.map { "moment-\($0.rawValue)" } ?? MediaGrouping.undatedID,
+                                         title: moment?.title ?? "Sans heure",
+                                         startIndex: start, items: run, year: nil))
+            start += run.count
+            run = []
+        }
+        for item in media {
+            let moment = item.captureDate.map { Moment(hour: calendar.component(.hour, from: $0)) }
+            if current == nil || current! != moment {
+                flush()
+                current = .some(moment)
+            }
+            run.append(item)
+        }
+        flush()
+        return sections
+    }
+
+    /// The towns behind `opening`: one geocoder question at most, for the spot most of the
+    /// photos gather around (`gathering`), and none when the index knows no position for
+    /// half of them. The cache is asked first, so a page seen once is named without network.
+    static func towns(of items: [Item], store: IndexStore = .shared,
+                      namer: PlaceNamer = .shared) async -> [Item.ID: String] {
+        let positions = (try? await store.positions(of: items)) ?? [:]
+        guard let gathering = gathering(positions, among: items.count) else { return [:] }
+        let lookup = await namer.name(latitude: gathering.latitude, longitude: gathering.longitude)
+        guard case .named(let label) = lookup, let town = town(of: label) else { return [:] }
+        return Dictionary(uniqueKeysWithValues: gathering.members.map { ($0, town) })
     }
 
     static func capitalised(_ text: String) -> String {

@@ -24,8 +24,12 @@ struct MemoryDayView: View {
     @State private var year: Int
     /// The last year's light stays on until the next one has been read.
     @State private var light: PhotoLight.Light?
-    /// Big, and scaled with the text, like Home's caption: the year is what this page is.
-    @ScaledMetric(relativeTo: .largeTitle) private var yearSize: CGFloat = 72
+    /// The cover of a chapter: big, scaled with the text, and capped so that at AX3 the
+    /// sentence and the years still fit above the first photos.
+    @ScaledMetric(relativeTo: .largeTitle) private var yearSize: CGFloat = 104
+    /// The town most of the year's photos were taken in, for the sentence (`Chapter.towns`).
+    @State private var towns: [Item.ID: String] = [:]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(client: FreeboxClient, opened: MemoryDay) {
         self.client = client
@@ -47,6 +51,7 @@ struct MemoryDayView: View {
                 BrowserView(client: client,
                             source: .results(title: opened.heading, items: pages.items(in: year)),
                             fixedOrder: .oldest,
+                            moments: true,
                             lit: palette,
                             masthead: AnyView(masthead(pages)))
                     // A fresh grid per year: where the reader had scrolled to, and what they
@@ -65,6 +70,12 @@ struct MemoryDayView: View {
                 .ignoresSafeArea()
         }
         .task { await load() }
+        .task(id: pages?.items(in: year).map(\.id)) {
+            guard let items = pages?.items(in: year), !items.isEmpty else { return }
+            let named = await Chapter.towns(of: items)
+            guard !Task.isCancelled else { return }
+            towns = named
+        }
         .task(id: cover?.path) {
             guard let cover, let read = await PhotoLight.read(cover, client: client),
                   !Task.isCancelled else { return }
@@ -89,20 +100,33 @@ struct MemoryDayView: View {
         let items = pages.items(in: year)
         let look = Contrast.Appearance(colorScheme)
         return VStack(alignment: .leading, spacing: 6) {
-            Text(String(year))
-                .font(.system(size: yearSize, weight: .heavy, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(Color(light: PhotoLight.title(palette, look)))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                // Clear of the timeline rail's year label, drawn over the top trailing corner.
-                .padding(.trailing, 56)
-                .accessibilityAddTraits(.isHeader)
-            if let first = items.first?.captureDate {
-                Text(HumanDate.dayLine(first, count: items.count))
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.muted)
+            // One header for VoiceOver: the year, how long ago, and the day's sentence, the
+            // year said once rather than as a figure and again in the sentence.
+            VStack(alignment: .leading, spacing: 4) {
+                Text(String(year))
+                    .font(.system(size: min(yearSize, 128), weight: .black, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Color(light: PhotoLight.title(palette, look)))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .contentTransition(reduceMotion ? .identity : .numericText())
+                    // Clear of the timeline rail's year label, drawn over the top trailing corner.
+                    .padding(.trailing, 56)
+                if let first = items.first?.captureDate {
+                    Text(HumanDate.yearsAgo(from: first))
+                        .font(.title3.bold())
+                        .fontDesign(.rounded)
+                    if let opening = Chapter.opening(items, towns: towns) {
+                        Text(opening)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spoken(items))
+            .accessibilityAddTraits(.isHeader)
             if pages.years.count > 1 {
                 selector(pages)
                     .padding(.top, 6)
@@ -113,6 +137,12 @@ struct MemoryDayView: View {
         .padding(.top, 4)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func spoken(_ items: [Item]) -> String {
+        guard let first = items.first?.captureDate else { return String(year) }
+        return ["\(year), \(HumanDate.yearsAgo(from: first).lowercased(with: .current))",
+                Chapter.opening(items, towns: towns)].compactMap { $0 }.joined(separator: ". ")
     }
 
     private func selector(_ pages: DayPages) -> some View {
