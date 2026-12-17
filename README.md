@@ -3677,6 +3677,31 @@ To check by hand, on the device:
 3. AX3: the year stops growing, the sentence wraps and stays on the photograph.
 4. VoiceOver on the photograph: one element, the year said once.
 
+### The chapters: grids and « Ce jour-là »
+
+- **A folder's grid opens like a chapter** (`ChapterHead`, at the end of BrowserView): its
+  spoken name in rounded black, 40 pt and never more than 60, in the page's title colour
+  (`PhotoLight.title`), and a sentence from `Chapter.summary`: « Du 10 au 12 août 2025. 48
+  photos, presque toutes l'après-midi. » The span only when every photo has a date; months past
+  two months (« D'avril à juin 2025 »), years past two years; « presque toutes » from six photos
+  on and four in five of them, « toutes » only for every one. Not at the root, not in a listing
+  by name, not while selecting. One header for VoiceOver.
+- **A day, or a moment, says its hours** under its header (« Entre 15 h et 18 h »), when
+  every one of its photos has one. A month says nothing more than its title.
+- **« Ce jour-là » is one day cut into moments** (`Chapter.momentSections`): « La nuit »
+  before 5 h, « Le matin », « Le midi » from 12 h to 14 h, « L'après-midi », « Le soir » from
+  18 h; photos without a time close the day under « Sans heure ». The page opens on the year in
+  104 pt (capped at 128), « Il y a trois ans », and the same opening sentence as Home, town
+  included (`Chapter.towns`, shared with Home). One header for VoiceOver.
+
+To check by hand, on the device:
+
+1. A holiday folder: the sentence is true (first and last day, count, the moment if any).
+2. A folder with a photo without a date: no span, only the count.
+3. « Ce jour-là » on a day with photos in the morning and the evening: two moments, in order,
+   each with its hours.
+4. AX3: the folder's title stops at 60 pt and the first photos stay on screen.
+
 ## Contrast and legibility
 
 Every screen went through the simulator in light and dark, at the default text size and at
