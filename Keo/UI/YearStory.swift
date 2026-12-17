@@ -128,8 +128,8 @@ enum YearStory {
         let byMonth = Dictionary(grouping: dated) { calendar.component(.month, from: $0.captureDate!) }
 
         let headline = capitalised(Chapter.media(photos: photos, videos: videos))
-            + ", sur " + said(byDay.count, "jour", "jours")
-            + (ongoing ? " jusqu'ici." : ".")
+            + " sur " + said(byDay.count, "jour", "jours")
+            + (ongoing ? ", jusqu'ici." : ".")
 
         let busiestDay = busiest(byDay, favourites: favourites, calendar: calendar, locale: locale)
         let months = strongMonths(byMonth, total: dated.count,
