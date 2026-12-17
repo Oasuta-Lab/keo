@@ -131,6 +131,7 @@ struct HomeView: View {
     /// « Ton année » for the year ending, read only in December, when Home invites to it.
     @State private var season: YearStory.Story?
     @State private var yearRequest: YearRequest?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Position of the selected year, for the auto-turn. Falls back to the first
     /// page, which is also what the carousel shows while the selection matches no year.
@@ -1229,31 +1230,42 @@ struct HomeView: View {
     /// the same story the page composes, without the places, which wait for the page.
     private func seasonCard(_ story: YearStory.Story) -> some View {
         Button { yearRequest = YearRequest(year: story.year) } label: {
-            HStack(spacing: 14) {
-                if let cover = story.cover {
-                    Thumb(item: cover, client: client, selected: nil, lookahead: [])
-                        .frame(width: 76, height: 76)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tight, style: .continuous))
-                        .accessibilityHidden(true)
+            let cover = story.cover.map { cover in
+                Thumb(item: cover, client: client, selected: nil, lookahead: [])
+                    .frame(width: 76, height: 76)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tight, style: .continuous))
+                    .accessibilityHidden(true)
+            }
+            let words = VStack(alignment: .leading, spacing: 2) {
+                Text("DÉCEMBRE")
+                    .font(.caption2.weight(.semibold))
+                    .tracking(1)
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+                Text("Ton année \(String(story.year))")
+                    .font(.title3.bold())
+                    .fontDesign(.rounded)
+                    .foregroundStyle(.primary)
+                Text(story.headline)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // At the accessibility sizes the photo goes above the words: beside them, the
+            // column left « DÉ-CEMBRE » cut in two and three words a line.
+            Group {
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 10) { cover; words }
+                } else {
+                    HStack(spacing: 14) {
+                        cover
+                        words
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("DÉCEMBRE")
-                        .font(.caption2.weight(.semibold))
-                        .tracking(1)
-                        .foregroundStyle(Theme.muted)
-                    Text("Ton année \(String(story.year))")
-                        .font(.title3.bold())
-                        .fontDesign(.rounded)
-                        .foregroundStyle(.primary)
-                    Text(story.headline)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
             }
             .padding(12)
             .contentShape(Rectangle())
