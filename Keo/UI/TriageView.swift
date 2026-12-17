@@ -536,10 +536,21 @@ struct TriageRecap: View {
     let pileTotals: (count: Int, bytes: Int64)
     /// The duel of copies hands videos here: the words follow.
     var videos = false
+    /// The page's title, finished or paused, and the way back in.
+    var words = Words(finished: "Série terminée", paused: "Tri en pause", resume: "Reprendre le tri")
     let undo: () -> Void
     let resume: () -> Void
     let rescue: (Item) -> Void
     let close: () -> Void
+
+    struct Words {
+        let finished: String
+        let paused: String
+        let resume: String
+    }
+
+    /// As large as an empty page's title, and bounded the same way.
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 38
 
     var body: some View {
         let rescuable = discarded.filter { pileKeys.contains(DiscardKey($0)) }
@@ -561,9 +572,10 @@ struct TriageRecap: View {
                     if finished && !kept.isEmpty {
                         KeptFan(items: CardDeck.fanned(kept), total: kept.count, client: client)
                     }
-                    Text(finished ? "Série terminée" : "Tri en pause")
-                        .font(.title2.bold())
-                    Text(line).font(.headline)
+                    Text(finished ? words.finished : words.paused)
+                        .font(.system(size: min(titleSize, 56), weight: .black, design: .rounded))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(line).font(.title3)
                     if let preamble {
                         Text(preamble).font(.footnote).foregroundStyle(Theme.muted)
                     }
@@ -600,7 +612,7 @@ struct TriageRecap: View {
                             .disabled(busy)
                         }
                         if !finished {
-                            Button("Reprendre le tri") { resume() }
+                            Button(words.resume) { resume() }
                                 .buttonStyle(.borderedProminent)
                                 .foregroundStyle(Color("OnAccent"))
                         }
@@ -811,7 +823,7 @@ private struct FanPrint: View {
 
 /// A photographic print: a white margin and a shadow, so the deck reads as paper on a table
 /// rather than pictures floating in the dark.
-private struct Print: ViewModifier {
+struct Print: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(7)

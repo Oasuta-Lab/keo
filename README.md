@@ -2024,11 +2024,9 @@ to the NAS is still the pile's own button, in the same recap.
   a difference under 0.05 gives no star rather than a random one (the study's median gap within
   a group is 0.09). It always says why, on screen and to VoiceOver.
 - **Screen**: ✕, the group's title (« 3 photos similaires », « Même prise, 2 fichiers »,
-  « 2 copies probables »), « 4 / 61 » in groups, « Terminer ». A and B side by side, each with
-  its capture date to the second, weight, and folder (or why it is protected). Touching a photo
-  enlarges it with the viewer's zoom and an A/B switch to flip between the two; at home the
-  original replaces the thumbnail. Garder A, Les deux, Garder B under the photos, ↩︎ below. One
-  `.selection` tick per decision.
+  « 2 copies probables »), « 4 / 61 » in groups, « Terminer ». The two face to face, left
+  (A) and right (B), as told in « The face-off » below. Touching a photo enlarges it with the
+  viewer's zoom and a « Gauche | Droite » switch; at home the original replaces the thumbnail.
 
 ### Tuning the threshold
 
@@ -2067,34 +2065,78 @@ in the device's index (the study counted 1 137). The trigger for this measuremen
 debug-only launch variable, removed before the commit: the same trace line
 (`similar pass … thumbnail_ms … vision_ms …`) is written by every real pass.
 
+### The face-off
+
+The duel was redone to speak like the rest of the app (KEO-30). The two photos are prints,
+side by side on the left photo's light (`LightField`, dark in every appearance like the
+sort), under a question, « Laquelle on garde ? », and a sentence `Faceoff` composes from what
+the files show: what the two share (« Prises à 4 secondes d'écart, dans « Bretagne » », « La
+même prise, en deux fichiers », « Même nom et même poids, à deux endroits »), where they lie
+and in what format, then which one has the finer definition and which one weighs less. The
+definition is read at home only, from the head of the file for a photo (`PhotoDetails`, 128
+KB) and from the `moov` for a video; away from home the sentence says nothing about it rather
+than guess. The star becomes a sentence too: « Keo garderait celle de gauche : l'original
+HEIC. », or for a protected photo « Celle de gauche est un favori : elle reste, quoi qu'il
+arrive. ».
+
+A and B are gone: the sides are « celle de gauche » and « celle de droite », which the eye
+finds without a badge. The answers are « Garder celle-ci » under each print, in the accent for
+the one Keo would keep (both when it has no opinion), « Garder les deux » and ↩︎. A choice
+that would send a protected photo to the pile is not offered at all: its place stays empty
+and the advice says why. Their meaning has not changed: the loser goes to the « À supprimer »
+pile, exactly as before, and the NAS is only reached by the pile's own button. One haptic per
+decision, the deck's drop, and a notch when the last group is done.
+
+The intro is a page with a large figure (« 7 groupes de photos qui se ressemblent »), the end
+is the sort's recap with its own words (« Tout est départagé. ») and the empty screens are
+`EmptyPage`s. The threshold sheet, debug only, is a quiet link at the foot of the intro.
+
 ### Checking the duel by hand
 
 1. A folder with bursts (« Photos Pauline/2023 »), at home: … → « Comparer les photos
-   similaires ». The print screen counts up, then the first screen says how many groups and
-   how much at most; « Voir les groupes » (debug build) shows the groups and the distances.
-2. « Commencer »: two photos, A and B, dates to the second, weights, folders. Garder A: B
-   disappears, A faces the next photo; one light tick. Garder les deux: the next one faces B.
+   similaires ». The print screen counts up in a large figure, then the intro gives the number
+   of groups, what can be freed and of which kinds; « Calibrer le seuil » (debug build) shows
+   the groups and the distances.
+2. « Commencer »: two prints face to face on the photo's light, « Laquelle on garde ? », the
+   day as a memory, and the sentence. In a burst it gives the seconds apart and, at home, the
+   definitions; under each print the second it was taken, then format, definition, weight.
+   « Garder celle-ci » on the left: the right one leaves for the pile, the left one faces the
+   next photo; one firm tick. « Garder les deux »: the next one faces the right one.
 3. The last duel of a group moves on to the next group and « 2 / N »; the photos kept are not
    proposed again by « Trier » (the sort).
 4. ↩︎ and shaking go back one decision at a time, across groups, to the first and no further.
-5. A group with a favourite: the heart shows, the button that would discard it is greyed.
-6. A HEIC/JPEG twin between the two family folders: the star sits on the HEIC, « L'original
-   HEIC ». Keep the JPEG: the HEIC goes to the pile **with its Live video** (one tile, video
-   inside, in the pile's grid).
-7. Touch a photo: it fills the screen, pinch and double tap zoom, A/B flips; at home the
-   original arrives after a moment. « Réduire » comes back.
+5. A group with a favourite: the advice says « … est un favori : elle reste, quoi qu'il
+   arrive », and the button that would discard it is not there.
+6. A HEIC/JPEG twin between the two family folders: « La même prise, en deux fichiers : en
+   HEIC dans « Photos Julien › … » à gauche, en JPEG dans « Photos Pauline › … » à droite »,
+   the star on the HEIC. Keep the JPEG: the HEIC goes to the pile **with its Live video**.
+7. Touch a print: it fills the space, pinch and double tap zoom, « Gauche | Droite » flips; at
+   home the original arrives after a moment. The answers then name their side. « Réduire »
+   comes back.
 8. Close halfway, kill the app, reopen the same folder: the groups already finished are gone
-   (« N groupes déjà comparés » when all were kept), the interrupted one starts again without
-   its loser.
-9. « Terminer »: the recap counts and weighs; touching a photo rescues it. « Envoyer dans la
-   corbeille » is the pile's usual confirmation (the whole pile).
+   (« Tout est départagé. » when all were kept), the interrupted one starts again without its
+   loser.
+9. « Terminer » or the last group: « Tout est départagé. » (or « Comparaison en pause. »),
+   the count and weight, and the photos set aside in this session, which a touch rescues.
+   « Envoyer dans la corbeille » is the pile's usual confirmation (the whole pile).
 10. Home: the « Comparer les photos similaires » row shows the groups and the weight; it drops
     as groups are finished.
-11. Away from home: the prints come only from cached thumbnails, and the first screen says
-    how many photos wait.
-12. VoiceOver: each photo reads « Photo A », its name, date, weight, « suggérée » when it
-    carries the star; the buttons read « Garder A », « Garder les deux », « Garder B »,
-    « Annuler la dernière décision ».
+11. Away from home: the prints come only from cached thumbnails, and the intro says how many
+    photos wait for the way home; from the library at home, it says they are the ones never
+    shown, and how to include a whole folder.
+12. VoiceOver: each print is one element, « Photo de gauche, HEIC, 12 Mpx, 1,6 Mo, dans
+    « … », prise à 18:04:10, suggérée par Keo », with « Garder celle-ci » in its actions; the
+    buttons read « Garder celle de gauche, mettre celle de droite de côté », « Garder les
+    deux », « Annuler la dernière décision ».
+13. On the iPhone only: the tick on each decision and the notch at the end, with « Retours
+    haptiques système » on and off. The simulator does not vibrate.
+14. AX3 and Reduce Motion: the page scrolls, the answers stack and name their side, nothing is
+    cut inside a word; under Reduce Motion the prints lie flat and the next round replaces the
+    last without moving.
+15. « Vidéos en double »: the same face-off, « Même nom et même poids, à deux endroits : dans
+    « … » à gauche, dans « Téléchargements » à droite », duration and 720p/1080p/4K under each
+    print at home, « à toi de voir » when no copy sits in a transit folder, and the doubts
+    (dates, lengths, a photo of the same name) under the sentence.
 
 ## The map
 
@@ -2251,15 +2293,16 @@ tried again at the next opening, so an index being rebuilt does not swallow what
 
 1. Home, « Ranger »: « Vidéos en double · N groupes · jusqu'à X Go » under « Comparer les
    photos similaires ». With the study's library, about 182 groups and 18 GB.
-2. Tap it: the first screen gives the groups, « N copies en trop », and the line on « même nom
-   et même taille ». « Commencer ».
-3. A copy in « Téléchargements » against one in an album: the album copy is A with the star,
-   « A : L'autre est dans « Téléchargements » ». Each side shows date, weight, length (at home)
-   and two levels of folder.
-4. Touch A: it plays from the box with the system controls; the A/B switch flips to B.
-   « Réduire » comes back. Away from home: the thumbnail and the line about the network.
-5. Garder A: B goes to the pile, the next group comes, « 2 / N ». Garder les deux: the group
-   ends and never comes back.
+2. Tap it: « N vidéos rangées deux fois », what can be freed, and the line on « même nom et
+   même poids ». « Commencer ».
+3. A copy in « Téléchargements » against one in an album: the album copy is on the left with
+   the star, « Keo garderait celle de gauche : l'autre est dans « Téléchargements » ». Under
+   each print: its folder (from the level where the two paths part), then format, definition
+   and length (at home) and weight.
+4. Touch the left one: it plays from the box with the system controls; « Gauche | Droite »
+   flips. « Réduire » comes back. Away from home: the thumbnail and the line about the network.
+5. « Garder celle-ci » on the left: the right copy goes to the pile, the next group comes,
+   « 2 / N ». « Garder les deux »: the group ends and never comes back.
 6. Kill the app, reopen « Vidéos en double »: the groups decided are gone; the home line has
    dropped by as many groups.
 7. A group of two videos at different dates, or whose lengths differ: the warning line under
@@ -2271,7 +2314,8 @@ tried again at the next opening, so an index being rebuilt does not swallow what
    the other album still does not propose the copy again.
 10. « Terminer »: the recap speaks of videos; touching one rescues it. « Envoyer dans la
     corbeille » is the pile's usual confirmation.
-11. VoiceOver: « Vidéo A », its name, date, weight, length and folder, « suggérée » on the star.
+11. VoiceOver: « Vidéo de gauche », its format, definition, length, weight and folder,
+    « suggérée par Keo » on the star.
 
 ## iCloud sync of personalisation
 
