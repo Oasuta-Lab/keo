@@ -130,7 +130,7 @@ func checkDoubles() async throws {
            + "pas le groupe — \(duel.groups.count) \(duel.alreadyDone)")
     assert(flat(library.videoSummary(locale: fr) ?? "") == "1 groupe · jusqu'à 80 Mo",
            "la ligne de l'accueil — \(flat(library.videoSummary(locale: fr) ?? "nil"))")
-    let stills = library.duel(threshold: SimilarGroups.threshold).groups
+    let stills = library.duel().groups
     assert(stills.map(\.kind) == [.copies, .copies]
            && stills.allSatisfy { $0.members.allSatisfy { $0.kind == .image } },
            "les photos gardent leur duel à elles (plage.jpg et IMG_3000.HEIC), sans les vidéos — "
@@ -174,7 +174,7 @@ func checkDoubles() async throws {
     let sort = TriageSeries.make(title: "Téléchargements", candidates: [photoCopy], favourites: [],
                                  kept: kept, pile: [])
     library = try await SimilarLibrary.load(index: index, prints: prints)
-    let photoDuel = library.duel(threshold: SimilarGroups.threshold)
+    let photoDuel = library.duel()
     assert(sort.pending.isEmpty && sort.alreadyDone == 1
            && photoDuel.groups.contains { Set($0.members.map(\.path)) == [photo.path, photoCopy.path] }
            && photoDuel.alreadyDone == 0,

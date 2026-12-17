@@ -57,8 +57,8 @@ struct PhotoPrint: Equatable, Sendable {
 /// every photo copied in the same minute.
 enum SimilarGroups {
     static let window: TimeInterval = 60
-    /// From one folder of 1 528 photos (study, §6). Still to be judged by eye, which is what
-    /// the review screen is for while it is being tuned.
+    /// From one folder of 1 528 photos (study, §6), then chosen by the owner after judging
+    /// the groups by eye (keo#10).
     static let threshold: Float = 0.5
 
     enum Kind: Sendable {
