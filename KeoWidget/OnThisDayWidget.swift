@@ -38,6 +38,8 @@ struct MemoryEntry: TimelineEntry, Sendable {
         var id: URL { file }
         let file: URL
         let year: Int
+        /// « Noël · 10 photos », or empty when nothing true can be said.
+        let note: String
     }
 }
 
@@ -83,9 +85,12 @@ struct MemoryProvider: TimelineProvider {
         }
 
         let home = directory.appendingPathComponent(WidgetManifest.dayKey, isDirectory: true)
-        let shots = zip(memory.images, memory.years)
-            .filter { !$0.0.isEmpty && !$0.0.contains("/") && !$0.0.contains("..") }
-            .map { MemoryEntry.Shot(file: home.appendingPathComponent($0.0), year: $0.1) }
+        let shots = zip(memory.images, memory.years).enumerated()
+            .filter { !$0.element.0.isEmpty && !$0.element.0.contains("/") && !$0.element.0.contains("..") }
+            .map { index, pair in
+                MemoryEntry.Shot(file: home.appendingPathComponent(pair.0), year: pair.1,
+                                 note: index < memory.notes.count ? memory.notes[index] : "")
+            }
         guard !shots.isEmpty else {
             return [blank(size, "Ouvre Keo pour remplir le widget")]
         }
@@ -104,22 +109,40 @@ struct MemoryProvider: TimelineProvider {
 
 // MARK: - Rendering
 
+/// One memory, the way Home tells it: the photo, and under it, on paper rather than over the
+/// picture, the year in big, how long ago, and what that year was. The year used to sit in a
+/// chip on each cell; a chip says which, a page says what.
 struct OnThisDayView: View {
     let entry: MemoryEntry
 
     @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var colorScheme
 
-    private let gap: CGFloat = 2
+    private var dark: Bool { colorScheme == .dark }
+    private var ground: Color {
+        Color(hex: dark ? WidgetManifest.Panel.ground.dark : WidgetManifest.Panel.ground.light)
+    }
+    private var muted: Color {
+        Color(hex: dark ? WidgetManifest.Panel.muted.dark : WidgetManifest.Panel.muted.light)
+    }
+    private var ink: Color { dark ? .white : Color(hex: "1C1C1E") }
 
     var body: some View {
         content
-            .containerBackground(.black, for: .widget)
+            .containerBackground(entry.shots.isEmpty ? Color.black : ground, for: .widget)
             .widgetURL(entry.shots.isEmpty ? nil : WidgetManifest.link(day: entry.day))
     }
 
     @ViewBuilder
     private var content: some View {
-        if entry.shots.isEmpty {
+        if let shot = entry.shots.first {
+            page(shot)
+                // The panel's type grows with the reader's setting up to where the year and
+                // its line still fit beside or under the photo; past it the widget would cut.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken(shot))
+        } else {
             VStack(spacing: 4) {
                 Image(systemName: "calendar")
                     .font(.title3)
@@ -130,64 +153,75 @@ struct OnThisDayView: View {
                     .foregroundStyle(.secondary)
             }
             .padding()
-        } else {
-            photos
-                .overlay(alignment: .bottom) {
-                    Caption(name: entry.label, detail: detail, compact: family == .systemSmall)
-                }
         }
     }
 
-    /// Small shows one memory, medium a row of three, large a hero over three — the same
-    /// shape as the folder mosaic, but every cell carries its own year, because seeing the
-    /// same date ten years apart *is* the content.
+    /// Medium puts the panel beside the photo, small and large under it: a medium widget is
+    /// too short for both a photo worth seeing and two lines of type.
     @ViewBuilder
-    private var photos: some View {
+    private func page(_ shot: MemoryEntry.Shot) -> some View {
         switch family {
-        case .systemSmall:
-            cell(entry.shots[0], side: max(entry.size.width, entry.size.height))
-        case .systemLarge:
-            VStack(spacing: gap) {
-                cell(entry.shots[0], side: entry.size.width)
-                strip(Array(entry.shots.dropFirst()), height: entry.size.height * 0.3)
+        case .systemMedium:
+            let side = entry.size.width * 0.46
+            HStack(spacing: 0) {
+                Photo(file: shot.file, side: max(side, entry.size.height))
+                    .frame(width: side)
+                panel(shot, compact: false)
             }
         default:
-            strip(entry.shots, height: entry.size.height)
+            let compact = family == .systemSmall
+            let height = entry.size.height * (compact ? 0.56 : 0.64)
+            VStack(spacing: 0) {
+                Photo(file: shot.file, side: max(entry.size.width, height))
+                    .frame(height: height)
+                panel(shot, compact: compact)
+            }
         }
     }
 
-    @ViewBuilder
-    private func strip(_ shots: [MemoryEntry.Shot], height: CGFloat) -> some View {
-        let count = min(3, shots.count)
-        if count > 0 {
-            let width = (entry.size.width - CGFloat(count - 1) * gap) / CGFloat(count)
-            HStack(spacing: gap) {
-                ForEach(shots.prefix(count)) { shot in
-                    cell(shot, side: max(width, height))
-                }
+    private func panel(_ shot: MemoryEntry.Shot, compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 0 : 2) {
+            Text(String(shot.year))
+                .font(.system(size: compact ? 26 : 34, weight: .black, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(WidgetManifest.ago(shot.year, now: entry.day))
+                .font(.system(compact ? .caption : .subheadline, design: .rounded).weight(.heavy))
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+            // Small has room for the year and how long ago; the folder and the count would
+            // be cut to an ellipsis, which says less than leaving them out.
+            if !compact, !shot.note.isEmpty {
+                Text(shot.note)
+                    .font(.footnote)
+                    .foregroundStyle(muted)
+                    .lineLimit(family == .systemLarge ? 1 : 2)
+                    .padding(.top, 1)
             }
-            .frame(height: height)
         }
+        .foregroundStyle(ink)
+        .padding(.horizontal, compact ? 12 : 14)
+        .padding(.vertical, compact ? 8 : 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: family == .systemMedium ? .leading : .topLeading)
+        .background(ground)
     }
 
-    private func cell(_ shot: MemoryEntry.Shot, side: CGFloat) -> some View {
-        Photo(file: shot.file, side: side)
-            .overlay(alignment: .topLeading) {
-                Text(WidgetStore.ago(shot.year, now: entry.day))
-                    .font(.caption2)
-                    .fontWeight(.medium)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(.black.opacity(Theme.Scrim.chip), in: Capsule())
-                    .padding(5)
-            }
+    /// The year once, then the rest: VoiceOver would otherwise read « deux mille vingt-trois »
+    /// and the photo as two stops for one memory.
+    private func spoken(_ shot: MemoryEntry.Shot) -> String {
+        let ago = WidgetManifest.ago(shot.year, now: entry.day).lowercased()
+        return ["Ce jour-là en \(shot.year), \(ago)", shot.note.isEmpty ? nil : shot.note]
+            .compactMap { $0 }.joined(separator: ". ")
     }
+}
 
-    /// The label already names the day, so the detail says how much of it there is — and only
-    /// when more was found than is on screen.
-    private var detail: String? {
-        guard family != .systemSmall, entry.total > entry.shots.count else { return nil }
-        return Plural.count(entry.total, "élément", "éléments") + " ce jour-là"
+private extension Color {
+    /// « FBF9F5 », the form `WidgetManifest.Panel` keeps its values in so the check can read them.
+    init(hex: String) {
+        let value = UInt32(hex, radix: 16) ?? 0
+        self.init(.sRGB, red: Double((value >> 16) & 0xFF) / 255,
+                  green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
     }
 }

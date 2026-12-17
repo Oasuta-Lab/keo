@@ -138,7 +138,7 @@ enum WidgetRenderer {
     private static func renderMemories(client: FreeboxClient, into directory: URL,
                                        rendered: inout Int) async -> WidgetManifest.Memory? {
         let today = Date()
-        let found = (try? await IndexStore.shared.onThisDay(today, limit: 200)) ?? []
+        let found = (try? await IndexStore.shared.onThisDay(today, limit: memoryLimit)) ?? []
         let home = directory.appendingPathComponent(WidgetManifest.dayKey, isDirectory: true)
         guard !found.isEmpty else {
             // Nothing today: clear last day's photos rather than leave them to be shown
@@ -171,8 +171,14 @@ enum WidgetRenderer {
         guard !names.isEmpty else { return nil }
 
         prune(home, keeping: Set(names))
-        return .init(images: names, years: years, label: dayLabel(today), total: found.count)
+        let notes = MemoryNotes.byYear(found, full: found.count < memoryLimit, calendar: calendar)
+        return .init(images: names, years: years, label: dayLabel(today), total: found.count,
+                     notes: years.map { notes[$0] ?? "" })
     }
+
+    /// Enough for a year of memories on a busy day; past it the oldest year is cut, which
+    /// `MemoryNotes` knows.
+    private static let memoryLimit = 200
 
     /// Written by the app because the extension has no business formatting a date the app
     /// already knows how to write.
