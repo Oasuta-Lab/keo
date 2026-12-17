@@ -55,6 +55,8 @@ func checkWidget() async throws {
            "l'an dernier se dit en mots")
     assert(WidgetManifest.ago(2009, now: today, calendar: paris) == "Il y a 17 ans, jour pour jour",
            "au-delà de douze, des chiffres")
+    assert(WidgetManifest.ago(2023, now: today, toTheDay: false, calendar: paris) == "Il y a trois ans",
+           "la forme courte, pour le petit widget en grande taille de texte")
     assert(WidgetManifest.note(folder: "Noël", photos: 10, videos: 1) == "Noël · 10 photos et 1 vidéo",
            "le dossier sans préfixe, puis ce que l'année contient")
     assert(WidgetManifest.note(folder: nil, photos: 3, videos: 0) == "3 photos",

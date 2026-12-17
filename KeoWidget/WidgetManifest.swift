@@ -57,16 +57,19 @@ struct WidgetManifest: Codable, Sendable {
 
     /// « Il y a trois ans, jour pour jour »: under the year, in big, on « Ce jour-là ». « Jour
     /// pour jour » holds because the widget only shows the memories of the day the manifest
-    /// was stamped, and refuses them past midnight. Words up to twelve, like the app.
-    static func ago(_ year: Int, now: Date, calendar: Calendar = .current) -> String {
+    /// was stamped, and refuses them past midnight. Words up to twelve, like the app. Without
+    /// « jour pour jour » where a small widget at a large text size has room for one line.
+    static func ago(_ year: Int, now: Date, toTheDay: Bool = true,
+                    calendar: Calendar = .current) -> String {
+        let tail = toTheDay ? ", jour pour jour" : ""
         let spelled = ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit",
                        "neuf", "dix", "onze", "douze"]
         switch calendar.component(.year, from: now) - year {
         case ..<1: return "Cette année"
-        case 1: return "L'année dernière, jour pour jour"
+        case 1: return "L'année dernière" + tail
         case let years:
             let count = years < spelled.count ? spelled[years] : String(years)
-            return "Il y a \(count) ans, jour pour jour"
+            return "Il y a \(count) ans" + tail
         }
     }
 
