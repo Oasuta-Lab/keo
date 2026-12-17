@@ -12,4 +12,13 @@ enum Plural {
     static func count(_ n: Int, _ one: String, _ many: String) -> String {
         "\(n.formatted()) \(n > 1 ? many : one)"
     }
+
+    /// « 3 photos et 1 vidéo », « 2 vidéos »: what a memory holds, said in its own words
+    /// rather than as « éléments », and silent about a kind it does not hold.
+    static func media(photos: Int, videos: Int) -> String {
+        [photos > 0 ? count(photos, "photo", "photos") : nil,
+         videos > 0 ? count(videos, "vidéo", "vidéos") : nil]
+            .compactMap { $0 }
+            .joined(separator: " et ")
+    }
 }

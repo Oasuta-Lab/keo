@@ -41,7 +41,16 @@ enum HumanDate {
         let month = formatter("LLLL", locale).string(from: day).lowercased(with: locale)
         let year = calendar.component(.year, from: day)
         // "Un" and not "Le": there were four Tuesdays that July and this is one of them.
-        return "Un \(weekday) de \(month) \(year)"
+        return "Un \(weekday) \(of(month)) \(year)"
+    }
+
+    /// « de juillet », « d'août »: the elision French makes before a vowel. Only vowels: no
+    /// month starts with an h, and an aspirated h would refuse it anyway.
+    static func of(_ word: String) -> String {
+        guard let first = word.first, "aeiouyàâäéèêëîïôöûüœ".contains(first.lowercased()) else {
+            return "de " + word
+        }
+        return "d'" + word
     }
 
     /// "Juillet 2009 — il y a dix-sept ans".

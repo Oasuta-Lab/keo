@@ -62,7 +62,10 @@ enum MorningNotifications {
         for morning in MorningPlan.mornings(from: now) {
             let years = (try? await IndexStore.shared
                 .memoryYears(on: MonthDay(morning), before: morning)) ?? []
-            guard let reminder = MorningPlan.reminder(on: morning, years: years) else { continue }
+            let folders = (try? await IndexStore.shared
+                .memoryFolders(on: MonthDay(morning), before: morning)) ?? []
+            guard let reminder = MorningPlan.reminder(on: morning, years: years,
+                                                      folders: folders) else { continue }
             // Read again before each add: a « Ne plus me rappeler » tapped while this ran
             // must not be undone by the rest of the loop.
             guard choice == true else { return }

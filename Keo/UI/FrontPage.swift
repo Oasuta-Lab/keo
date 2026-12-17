@@ -93,7 +93,7 @@ enum FrontPage {
               let path = folder.folderPath, path != FreeboxClient.rootPath
         else { return .plain }
         return .moment(Moment(cover: cover, path: path, name: folder.title,
-                              title: spoken(folder.title)))
+                              title: FolderName.spoken(folder.title)))
     }
 
     /// Whether the status bar sits on the photograph, and so has to be drawn light whatever
@@ -103,19 +103,6 @@ enum FrontPage {
     static func statusBarOnPhoto(_ lead: Lead, photoHeight: Double, statusBar: Double,
                                  scrolled: Double) -> Bool {
         lead != .plain && photoHeight > statusBar && scrolled < photoHeight - statusBar
-    }
-
-    /// « 12 Raclette chez Aoife » → « Raclette chez Aoife ».
-    ///
-    /// Two digits and a separator: the number people put in front of a folder so the Finder
-    /// lists the months in order. One digit is more often part of the name (« 3 mousquetaires »),
-    /// four are a year, which says something, and a name that is only a number stays whole
-    /// rather than becoming nothing.
-    static func spoken(_ name: String) -> String {
-        guard let match = name.firstMatch(of: /^\d{2}[ ._-]+/) else { return name }
-        let rest = name[match.range.upperBound...].trimmingCharacters(in: .whitespaces)
-        guard let first = rest.first, first.isLetter else { return name }
-        return rest
     }
 
     /// When the moment was, the way someone would say it a few days later: « Aujourd'hui »,

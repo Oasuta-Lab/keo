@@ -138,7 +138,13 @@ struct HomeView: View {
     }
 
     private func subtitle(for group: FrontPage.Year) -> String {
-        let count = Undoer.count(group.items.count, "élément", "éléments")
+        let photos = group.items.count { $0.kind == .image }
+        let videos = group.items.count { $0.kind == .video }
+        // Memories are photos and videos only; « élément » stays for anything else that
+        // would slip in, rather than a count that leaves it out.
+        let count = photos + videos == group.items.count
+            ? Plural.media(photos: photos, videos: videos)
+            : Undoer.count(group.items.count, "élément", "éléments")
         guard let day = group.items.first?.captureDate else { return count }
         return "\(HumanDate.story(day)) · \(count)"
     }
@@ -1035,7 +1041,7 @@ struct HomeView: View {
                         } label: {
                             LibraryRow(icon: Self.glyph(for: item.kind),
                                        title: item.name,
-                                       detail: BrowserSource.parent(of: item)?.title)
+                                       detail: BrowserSource.parent(of: item).map { FolderName.spoken($0.title) })
                         }
                         .buttonStyle(.plain)
                         if index < shown.count - 1 || arrivals.count > shown.count {

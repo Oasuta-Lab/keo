@@ -32,11 +32,22 @@ func checkHumanDates() {
     let french = Locale(identifier: "fr_FR")
     let story = HumanDate.story(day(2019, 7, 9), locale: french, calendar: calendar)
     assert(story == "Un mardi de juillet 2019", story)
+    // Elision before a vowel: the three months that start with one, and none of the others.
+    for (month, said) in [(4, "Un mardi d'avril 2019"), (8, "Un vendredi d'août 2019"),
+                          (10, "Un mardi d'octobre 2019"), (12, "Un mardi de décembre 2019"),
+                          (3, "Un samedi de mars 2019")] {
+        let dayOf = [4: 9, 8: 9, 10: 8, 12: 10, 3: 9][month]!
+        let told = HumanDate.story(day(2019, month, dayOf), locale: french, calendar: calendar)
+        assert(told == said, "l'élision devant une voyelle, et seulement là — \(told)")
+    }
+    assert(HumanDate.of("août") == "d'août" && HumanDate.of("juin") == "de juin"
+           && HumanDate.of("Octobre") == "d'Octobre",
+           "« d' » devant une voyelle, majuscule comprise ; « de » ailleurs")
 
     let origin = HumanDate.origin(day(2009, 7, 14), now: now, locale: french, calendar: calendar)
     assert(origin.hasPrefix("Juillet 2009 — il y a"), origin)
 
-    print("ok — dates humaines : écart en années, bascule du 1er janvier, futur, et la phrase")
+    print("ok — dates humaines : écart en années, bascule du 1er janvier, futur, la phrase et son élision")
 }
 
 /// Une date lue dans le nom du fichier est une autre vérité que la date de prise de vue :

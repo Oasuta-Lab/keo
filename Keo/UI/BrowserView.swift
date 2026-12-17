@@ -25,7 +25,7 @@ struct BrowserView: View {
 
     /// Convenience: most of the view still thinks in folder paths.
     private var path: String { source.folderPath ?? source.id }
-    private var title: String { source.title }
+    private var title: String { source.heading }
 
     /// Pushing and popping without owning the destination — see `StackPath`.
     @Environment(\.stackPath) private var stackPath
@@ -203,7 +203,7 @@ struct BrowserView: View {
                                 // Everywhere else — results, favourites, a collection — the
                                 // items come from all over, and two files can share a name.
                                 parent: source.isOnNAS
-                                    ? nil : BrowserSource.parent(of: document)?.title,
+                                    ? nil : BrowserSource.parent(of: document)?.heading,
                                 selected: selecting ? selection.contains(document) : nil)
                         }
                         .buttonStyle(.plain)
@@ -532,7 +532,7 @@ struct BrowserView: View {
     @ViewBuilder
     private func locate(_ item: Item) -> some View {
         if !source.isOnNAS, let parent = BrowserSource.parent(of: item) {
-            Button("Aller dans « \(parent.title) »", systemImage: "folder") {
+            Button("Aller dans « \(parent.heading) »", systemImage: "folder") {
                 stackPath?.wrappedValue.append(parent)
             }
         }

@@ -41,7 +41,7 @@ enum MorningPlan {
 
     /// The notification for `morning`, given what the index holds on that day in earlier
     /// years — `nil` when it holds nothing, since an empty morning says nothing.
-    static func reminder(on morning: Date, years: [YearTally],
+    static func reminder(on morning: Date, years: [YearTally], folders: [MemoryFolder] = [],
                          calendar: Calendar = .current) -> MorningReminder? {
         let found = years.filter { $0.total > 0 }.sorted { $0.year > $1.year }
         guard !found.isEmpty else { return nil }
@@ -55,7 +55,7 @@ enum MorningPlan {
             return nil
         }
         let day = MonthDay(morning, timeZone: calendar.timeZone)
-        let text = words(year: year, day: day, found: found)
+        let text = words(year: year, day: day, found: found, folders: folders)
         var fire = local
         fire.hour = hour
         fire.minute = 0
@@ -76,31 +76,73 @@ enum MorningPlan {
 
     /// One year says how long ago, two say both, more say the span: past three, a list of
     /// « il y a » stops being read on a lock screen.
-    static func words(year: Int, day: MonthDay,
-                      found: [YearTally]) -> (title: String, body: String) {
-        let media = what(photos: found.reduce(0) { $0 + $1.photos },
-                         videos: found.reduce(0) { $0 + $1.videos })
+    ///
+    /// The memory is named after its folder when one folder says what the day was: one year
+    /// puts it in the title (« Il y a 3 ans : Noël »), several add it to the body. Never a
+    /// preposition in front of it (« au », « à la », « en »): the name is whatever the owner
+    /// typed, and a wrong one reads worse than none.
+    static func words(year: Int, day: MonthDay, found: [YearTally],
+                      folders: [MemoryFolder] = []) -> (title: String, body: String) {
+        let media = Plural.media(photos: found.reduce(0) { $0 + $1.photos },
+                                 videos: found.reduce(0) { $0 + $1.videos })
         let newest = found[0].year
         let oldest = found[found.count - 1].year
+        let names = found.compactMap { tally in
+            folders.first { $0.year == tally.year }
+                .flatMap { name(of: $0, among: tally) }
+                .map { (year: tally.year, total: tally.total, name: $0) }
+        }
         switch found.count {
         case 1:
             let ago = year - newest
-            return (ago == 1 ? "Il y a un an, ce jour-là…" : "Il y a \(ago) ans, ce jour-là…",
+            let since = ago == 1 ? "Il y a un an" : "Il y a \(ago) ans"
+            return (names.first.map { "\(since) : \($0.name)" } ?? "\(since), ce jour-là…",
                     "\(media) du \(day.label) \(newest) à revoir.")
         case 2:
             return ("Il y a \(year - newest) et \(year - oldest) ans, ce jour-là…",
-                    "\(media) de \(oldest) et \(newest) à revoir.")
+                    "\(media) de \(oldest) et \(newest) à revoir" + among(names) + ".")
         default:
             return ("Ce jour-là, \(found.count) années de souvenirs",
-                    "De \(oldest) à \(newest) : \(media) à revoir.")
+                    "De \(oldest) à \(newest) : \(media) à revoir" + among(names) + ".")
         }
     }
 
-    private static func what(photos: Int, videos: Int) -> String {
-        let shown = [photos > 0 ? Plural.count(photos, "photo", "photos") : nil,
-                     videos > 0 ? Plural.count(videos, "vidéo", "vidéos") : nil].compactMap { $0 }
-        return shown.joined(separator: " et ")
+    /// « , dont « Noël » en 2023 »: the fullest year that has a name, the newest on a tie.
+    private static func among(_ names: [(year: Int, total: Int, name: String)]) -> String {
+        guard let named = names.max(by: { ($0.total, $0.year) < ($1.total, $1.year) }) else {
+            return ""
+        }
+        return ", dont « \(named.name) » en \(named.year)"
     }
+
+    /// The folder's name when it can stand for the day: it holds at least half of that
+    /// year's memories, and its name says something a date does not already say.
+    static func name(of folder: MemoryFolder, among tally: YearTally) -> String? {
+        guard tally.total > 0, folder.count * 2 >= tally.total,
+              let last = folder.path.split(separator: "/").last else { return nil }
+        let name = FolderName.spoken(String(last))
+        return telling(name) ? name : nil
+    }
+
+    /// Whether a folder's name is about something. « 2023-12 », « Décembre 2023 »,
+    /// « DCIM », « 100APPLE » or « Vrac » are where photos were put, not what happened.
+    static func telling(_ name: String) -> Bool {
+        let words = name.lowercased()
+            .folding(options: .diacriticInsensitive, locale: Locale(identifier: "fr_FR"))
+            .split { !$0.isLetter }
+            .map(String.init)
+        return words.contains { !filing.contains($0) }
+    }
+
+    private static let filing: Set<String> = [
+        "janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre",
+        "octobre", "novembre", "decembre", "janv", "fevr", "avr", "juil", "sept", "oct", "nov",
+        "dec", "er", "apple", "dcim", "camera", "roll", "pellicule", "photo", "photos", "video",
+        "videos", "image", "images", "img", "iphone", "ipad", "import", "imports", "export",
+        "exports", "divers", "vrac", "misc", "autres", "a", "trier", "sauvegarde", "backup",
+        "upload", "uploads", "telechargements", "downloads", "screenshots", "captures", "d",
+        "ecran", "de", "du", "des", "et", "le", "la", "les",
+    ]
 
     private static func fireDate(of morning: Date, calendar: Calendar) -> Date? {
         calendar.date(bySettingHour: hour, minute: 0, second: 0, of: morning)

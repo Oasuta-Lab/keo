@@ -81,7 +81,7 @@ enum WidgetRenderer {
             // index has not finished: the widget omits what it is not given rather than
             // printing a zero that would read as "this folder is empty".
             let totals = (try? await IndexStore.shared.stats(for: [pin.path]))?[pin.path]
-            folders.append(.init(path: pin.path, name: pin.name, images: names,
+            folders.append(.init(path: pin.path, name: FolderName.spoken(pin.name), images: names,
                                  mediaCount: totals?.mediaCount, span: totals?.span))
         }
 

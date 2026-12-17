@@ -55,7 +55,7 @@ swiftc -swift-version 6 -D DEBUG \
   Keo/Media/PhotoPlace.swift Keo/Media/PlaceClusters.swift Keo/Media/PlaceName.swift \
   Keo/Media/SimilarGroups.swift Keo/Media/SimilarDuel.swift Keo/Media/SimilarStore.swift \
   Keo/Media/SimilarLibrary.swift Keo/Media/Surprise.swift Keo/Media/Copies.swift Keo/Media/FeaturePrinter.swift Keo/Media/ReadableVeil.swift Keo/Media/Contrast.swift \
-  Keo/Media/PhotoDetails.swift Keo/Sync/SyncModel.swift \
+  Keo/Media/PhotoDetails.swift Keo/Media/FolderName.swift Keo/Sync/SyncModel.swift \
   Keo/UI/MediaDate.swift Keo/UI/RailLayout.swift Keo/UI/BrowserSource.swift \
   Keo/UI/DeepLink.swift Keo/UI/HumanDate.swift Keo/UI/IndexingLine.swift \
   Keo/UI/Climb.swift Keo/UI/FrontPage.swift Keo/UI/DayPages.swift Keo/UI/PhotoFacts.swift \
