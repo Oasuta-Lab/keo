@@ -27,6 +27,8 @@ struct StatsView: View {
     @State private var showingIndexing = false
     /// A cover, like the viewer: nothing is pushed, so no destination is declared.
     @State private var duel: DuelRequest?
+    /// A cover, the root of its own stack: nothing is pushed here for it.
+    @State private var yearRequest: YearRequest?
 
     var body: some View {
         if standalone {
@@ -72,6 +74,9 @@ struct StatsView: View {
             .fullScreenCover(item: $duel) { request in
                 DuelView(client: client, request: request)
             }
+            .fullScreenCover(item: $yearRequest) { request in
+                YearView(client: client, opening: request.year)
+            }
             .task {
                 stats = try? await IndexStore.shared.statistics(under: FreeboxClient.rootPath)
             }
@@ -105,6 +110,11 @@ struct StatsView: View {
                 Text("Aucune date de prise de vue connue pour l'instant.")
                     .foregroundStyle(Theme.muted)
             } else {
+                if let year = YearStory.defaultYear(stats.years) {
+                    row { yearRequest = YearRequest(year: year) } label: {
+                        Label("Ton année \(String(year)), racontée", systemImage: "book.pages")
+                    }
+                }
                 chart(stats.years)
                 ForEach(stats.years.reversed()) { tally in
                     row { open(year: tally.year) } label: {

@@ -3810,6 +3810,38 @@ threshold and is left out below it:
 What is deliberately not said: « ton premier ski » or any first time (the index cannot know
 what a folder is about), a photo « la plus marquante », averages, a count of places.
 
+### The screen
+
+`YearView` is always a cover, the root of its own stack: the grids it opens (a month, the day,
+a folder, the first and the last day) are pushed through the destinations it declares once
+(`PushTargets`), and it republishes `\.stackPath` so nothing lands behind it in Home's stack.
+
+- **Where it opens**: in December, a card near the top of Home, « Ton année 2026 », with the
+  cover and the figures in one sentence; the rest of the year, a « Tes années » row at the end of
+  Home, on the last year finished. And from « Statistiques », at the top of « Chronologie ». The
+  calendar button in the bar chooses any year that has a story. No notification, no setting.
+- **The page**: the cover photo edge to edge, then « TON ANNÉE » and the year in rounded black,
+  96 pt and never more than 120, in the page's title colour (`PhotoLight.title`, 3.5:1 on the
+  light); the figures in big, two columns, one at the accessibility sizes; then the strong
+  months, the busiest day, the folders, the places, the first and the last photo, the remarks,
+  and a colophon that says nothing was written on the Freebox. The light is the cover's.
+- **Rows** put the thumbnail beside the words, and above them at the accessibility sizes.
+- **VoiceOver**: the eyebrow, the year and its figures are one header (« Ton année 2025. 138
+  photos et une vidéo, sur 33 jours. »); each row is one button; the cover is decoration.
+- **Reduce Motion**: the year changes without its numeric transition, the page without a fade.
+- The towns arrive after the page: it is whole without them, and a place named late is better
+  than a page held back for the geocoder.
+
+To check by hand, on the device:
+
+1. In December, Home shows « Ton année 2026 » near the top; its figures match the page.
+2. A holiday month of the real library: the month is among the strong ones, and its sentence is
+   true (count the photos of its folder in the grid it opens).
+3. A year with a folder still unread by the indexer: the banner says so and no comparison is
+   made.
+4. In airplane mode, before any naming: no « Tes lieux », no town in a month, nothing wrong.
+5. AX3: the year stops at 120 pt, the figures stack, the rows put the photo above the words.
+
 ## Contrast and legibility
 
 Every screen went through the simulator in light and dark, at the default text size and at
