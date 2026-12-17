@@ -3816,10 +3816,9 @@ what a folder is about), a photo « la plus marquante », averages, a count of p
 a folder, the first and the last day) are pushed through the destinations it declares once
 (`PushTargets`), and it republishes `\.stackPath` so nothing lands behind it in Home's stack.
 
-- **Where it opens**: in December, a card near the top of Home, « Ton année 2026 », with the
-  cover and the figures in one sentence; the rest of the year, a « Tes années » row at the end of
-  Home, on the last year finished. And from « Statistiques », at the top of « Chronologie ». The
-  calendar button in the bar chooses any year that has a story. No notification, no setting.
+- **Where it opens**: from « Tes années » on Home (below), and from « Statistiques », at the top
+  of « Chronologie ». The calendar button in the bar chooses any year that has a story. No
+  notification, no setting.
 - **The page**: the cover photo edge to edge, then « TON ANNÉE » and the year in rounded black,
   96 pt and never more than 120, in the page's title colour (`PhotoLight.title`, 3.5:1 on the
   light); the figures in big, two columns, one at the accessibility sizes; then the strong
@@ -3834,13 +3833,59 @@ a folder, the first and the last day) are pushed through the destinations it dec
 
 To check by hand, on the device:
 
-1. In December, Home shows « Ton année 2026 » near the top; its figures match the page.
+1. In December, « Tes années » leads with 2026; its figures match the page.
 2. A holiday month of the real library: the month is among the strong ones, and its sentence is
    true (count the photos of its folder in the grid it opens).
 3. A year with a folder still unread by the indexer: the banner says so and no comparison is
    made.
 4. In airplane mode, before any naming: no « Tes lieux », no town in a month, nothing wrong.
 5. AX3: the year stops at 120 pt, the figures stack, the rows put the photo above the words.
+
+### « Tes années » on Home
+
+A shelf of cards right under the pins, all year: one per year that has a story, the newest
+first, each with the year's cover, the year in big on it and one line. It replaced the December
+card and the « Tes années » row at the end of the page, which hid the feature eleven months a
+year. Under the pins rather than above them: the une already reads one day across the years,
+and two rows of years one under the other would say the same thing twice; the pins are what
+the owner opens every day.
+
+- **The line** is `YearCards` (`Keo/UI/`, checked in `Tests/annees.swift`), on the story's own
+  thresholds: the count (« 1 214 photos et 38 vidéos »), then the strong months as the page
+  names them (« août, le mois fort », « août et décembre, les mois forts », « trois mois
+  forts »), or, when the year has none, its days (« sur 142 jours », « jusqu'ici » while it
+  runs). No record, no comparison: the card would have to say on what index it rests, and a
+  line has no room for that.
+- **The year that leads**: in December the year ending (« L'année qui s'achève »), in January
+  the year just finished (« L'année qui vient de finir »), wider and first; when that year has
+  fewer than 20 photos, nothing leads. The clock is injected, so the check runs both months.
+- **The cover** is the page's: `YearShelf` reads it with the same rule as `YearStory` (latest
+  favourite, else the middle photo of the busiest day, else the first photo), and the check
+  compares the two on the same SQLite.
+- **The cost**: `IndexStore.yearShelves` reads the day tallies in one pass, the favourites
+  through the identity index, and the busiest days' photos in a second pass, rather than every
+  year's rows. It is cached on the connection's `total_changes` and `PRAGMA data_version`, so
+  the reloads Home makes on every revision cost nothing while nothing was written. Measured on
+  the Mac mini with synthetic indexes (`swiftc -O`, three runs): 34 ms cold for 35 000
+  media over 20 years, 93 ms for 100 000, 0.02 ms from the cache; composing every year through
+  `yearMedia` would cost 188 ms and 468 ms. Not measured on the iPhone.
+- **The year on the photo** is white over a veil measured on the cover's thumbnail
+  (`YearCards.veil`, `ReadableVeil`), the least that holds 3.5:1 over the brightest patch under
+  the figure, and 0.55 before the thumbnail is measured, which holds it even over white. The
+  line sits under the photo, on the card.
+- **AX3**: the year is capped (56 pt, 76 pt on the leading card), the cards widen to 300 and
+  340 pt at most, the eyebrow wraps. **VoiceOver** reads one element per card: « Ton année 2026,
+  l'année qui s'achève. 37 photos, sur dix jours, jusqu'ici. » **Reduce Motion**: nothing on the
+  shelf moves.
+
+To check by hand, on the device:
+
+1. Home in December: 2026 first and wider, its count and its strong months match the page it
+   opens; the other years follow, newest first.
+2. The real library: a year whose line names a month — that month is in « Les mois forts » of
+   its page. A year without one says its days.
+3. Put a favourite on a photo of 2019, come back to Home: the 2019 card shows it.
+4. In January (or with the clock moved), the year just finished leads, without « jusqu'ici ».
 
 ## Contrast and legibility
 

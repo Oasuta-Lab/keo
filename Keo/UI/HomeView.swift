@@ -128,10 +128,9 @@ struct HomeView: View {
     /// not a local undoable thing.
     @State private var signingOut = false
     @State private var disk: (total: Int64, free: Int64, seen: Date)?
-    /// « Ton année » for the year ending, read only in December, when Home invites to it.
-    @State private var season: YearStory.Story?
+    /// « Tes années »: one card per year the story can tell, from `IndexStore.yearShelves`.
+    @State private var yearCards: [YearCards.Card] = []
     @State private var yearRequest: YearRequest?
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Position of the selected year, for the auto-turn. Falls back to the first
     /// page, which is also what the carousel shows while the selection matches no year.
@@ -194,13 +193,12 @@ struct HomeView: View {
                         }
                     } else {
                         if summary != nil, morningsKnown, mornings == nil { invitation }
-                        if let season { seasonCard(season) }
                         pinned
+                        years
                         tidy
                         latest
                         places
                         arrived
-                        if season == nil { yourYears }
                     }
                     library
                     if let colophon = summary.flatMap({ FrontPage.colophon($0.years) }) {
@@ -1224,84 +1222,41 @@ struct HomeView: View {
         }
     }
 
-    // MARK: Your year
+    // MARK: Your years
 
-    /// In December, near the top: the year ending, told. Its cover and its figures come from
-    /// the same story the page composes, without the places, which wait for the page.
-    private func seasonCard(_ story: YearStory.Story) -> some View {
-        Button { yearRequest = YearRequest(year: story.year) } label: {
-            let cover = story.cover.map { cover in
-                Thumb(item: cover, client: client, selected: nil, lookahead: [])
-                    .frame(width: 76, height: 76)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tight, style: .continuous))
-                    .accessibilityHidden(true)
-            }
-            let words = VStack(alignment: .leading, spacing: 2) {
-                Text("DÉCEMBRE")
-                    .font(.caption2.weight(.semibold))
-                    .tracking(1)
-                    .foregroundStyle(Theme.muted)
-                    .lineLimit(1)
-                Text("Ton année \(String(story.year))")
-                    .font(.title3.bold())
-                    .fontDesign(.rounded)
-                    .foregroundStyle(.primary)
-                Text(story.headline)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // At the accessibility sizes the photo goes above the words: beside them, the
-            // column left « DÉ-CEMBRE » cut in two and three words a line.
-            Group {
-                if typeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: 10) { cover; words }
-                } else {
-                    HStack(spacing: 14) {
-                        cover
-                        words
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-            }
-            .padding(12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .lightCard(palette, radius: Theme.Radius.panel)
-        .accessibilityElement(children: .combine)
-    }
-
-    /// The rest of the year, at the end of the page: the last year finished, and the others
-    /// from the page itself.
+    /// Right under the pins, all year: the une already speaks of one day across the years, and
+    /// the pins are what the owner opens every day, so the shelf comes next rather than between
+    /// the two — two rows of years one under the other would read as the same thing twice.
+    /// The year ending leads it in December, the year just finished in January (`YearCards`).
     @ViewBuilder
-    private var yourYears: some View {
-        if let summary, let year = YearStory.defaultYear(summary.years) {
+    private var years: some View {
+        if !yearCards.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                sectionHead("Tes années", chapo: "Une année racontée, composée depuis tes photos.")
-                Button { yearRequest = YearRequest(year: year) } label: {
-                    LibraryRow(icon: "book.pages", title: "Ton année \(String(year))", detail: nil)
+                sectionHead("Tes années", chapo: "Chaque année racontée, composée depuis tes photos.")
+                ScrollView(.horizontal) {
+                    // `HStack`, as for the pins: the cards take the height of the tallest, and a
+                    // lazy stack only measures the ones it has drawn.
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(yearCards) { card in
+                            YearShelfCard(card: card, client: client, palette: palette) {
+                                yearRequest = YearRequest(year: card.year)
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 1)
                 }
-                .buttonStyle(.plain)
-                .lightCard(palette, radius: Theme.Radius.panel)
+                .scrollIndicators(.hidden)
             }
         }
     }
 
-    private func loadSeason() async {
-        let today = Date()
-        let current = Calendar.current.component(.year, from: today)
-        guard YearStory.isSeason(today), let summary,
-              YearStory.years(summary.years).contains(current),
-              let read = try? await IndexStore.shared.yearMedia(current) else {
-            season = nil
-            return
-        }
-        season = YearStory.compose(read.items, year: current, favourites: read.favourites,
-                                   years: summary.years, complete: !summary.isPartial, today: today)
+    /// Cached in the store on the database's change count: most reloads of Home read nothing.
+    private func loadYears() async {
+        let started = Date()
+        let shelves = (try? await IndexStore.shared.yearShelves(busiestFloor: YearStory.busiestDayFloor)) ?? []
+        yearCards = YearCards.cards(shelves)
+        trace("home: \(shelves.count) years read in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
     }
 
     // MARK: Library
@@ -1452,6 +1407,7 @@ struct HomeView: View {
         if case .moment(let moment) = FrontPage.lead(years: [], recent: recent) {
             counted.append(moment.path)
         }
+        await loadYears()
         folderStats = (try? await IndexStore.shared.stats(for: counted)) ?? [:]
         pinCovers = (try? await IndexStore.shared.covers(for: paths, limit: 3)) ?? [:]
         // One more than the five shown: that is what says whether there is more, without a
@@ -1461,7 +1417,6 @@ struct HomeView: View {
         unseenArrivals = (try? await IndexStore.shared.unseenArrivals()) ?? 0
         if let totals = try? await IndexStore.shared.discardTotals() { pile = totals }
         await countPlaced()
-        await loadSeason()
         disk = try? await IndexStore.shared.capacity()
         // Off the main actor: grouping the whole library is a pure pass over every photo.
         let threshold = SimilarTuning.threshold
@@ -1553,6 +1508,127 @@ private struct LibraryRow: View {
                 .font(.body)
                 .foregroundStyle(.tint)
         }
+    }
+}
+
+/// One year on Home's shelf: its cover with the year in big on it, and the line under it.
+/// One element for VoiceOver, which reads `Card.spoken`. Nothing moves: the photograph simply
+/// replaces the grey once it is there, so Reduce Motion has nothing to stop.
+private struct YearShelfCard: View {
+    let card: YearCards.Card
+    let client: FreeboxClient
+    let palette: PhotoLight.Palette
+    let open: () -> Void
+
+    /// Scaled with the text and capped: at AX3 an uncapped year fills the card and the
+    /// card fills the screen.
+    @ScaledMetric(relativeTo: .largeTitle) private var yearSize: CGFloat = 40
+    @ScaledMetric(relativeTo: .largeTitle) private var leadYearSize: CGFloat = 56
+    @ScaledMetric(relativeTo: .body) private var width: CGFloat = 168
+    @ScaledMetric(relativeTo: .body) private var leadWidth: CGFloat = 264
+
+    @State private var image: UIImage?
+    @State private var tone: ReadableVeil.Tone?
+    @State private var photoSize: CGSize = .zero
+    @State private var yearBlock: CGRect = .zero
+
+    private static let space = "yearCard"
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 0) {
+                photo
+                words
+            }
+            .frame(width: card.featured ? min(leadWidth, 340) : min(width, 300))
+            .frame(maxHeight: .infinity, alignment: .top)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .lightCard(palette, radius: Theme.Radius.card)
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(card.spoken)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Ouvre « Ton année »")
+        .accessibilityAction { open() }
+    }
+
+    /// Grows to the height of the tallest card, so the shelf stays a straight line; the
+    /// featured card's floor is what makes it larger.
+    private var photo: some View {
+        ZStack(alignment: .bottomLeading) {
+            Rectangle()
+                .fill(.quaternary)
+                .overlay {
+                    if let image {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    }
+                }
+                .clipped()
+            LinearGradient(stops: veilStops, startPoint: .top, endPoint: .bottom)
+                .opacity(YearCards.veil(over: tone, frame: photoSize, year: yearBlock))
+                .allowsHitTesting(false)
+            Text(String(card.year))
+                .font(.system(size: card.featured ? min(leadYearSize, 76) : min(yearSize, 56),
+                              weight: .black, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: {
+                    yearBlock = $0
+                }
+        }
+        .frame(maxWidth: .infinity, minHeight: card.featured ? 200 : 140, maxHeight: .infinity)
+        .coordinateSpace(.named(Self.space))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { photoSize = $0 }
+        .task(id: card.cover?.path) { await load() }
+    }
+
+    /// Full strength from the top of the year down, fading above it so the photograph keeps
+    /// its upper part.
+    private var veilStops: [Gradient.Stop] {
+        let start = photoSize.height > 0 ? max(min(yearBlock.minY / photoSize.height, 1), 0) : 0
+        return [.init(color: .clear, location: max(start - 0.25, 0)),
+                .init(color: .black, location: start),
+                .init(color: .black, location: 1)]
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let eyebrow = card.eyebrow {
+                Text(eyebrow)
+                    .font(.caption2.weight(.semibold))
+                    .tracking(1)
+                    .textCase(.uppercase)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(card.line)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func load() async {
+        guard let cover = card.cover,
+              let quick = await ThumbnailPipeline.shared.thumbnail(for: cover, client: client),
+              !Task.isCancelled else { return }
+        image = quick
+        if let cgImage = quick.cgImage {
+            tone = await Task.detached(priority: .utility) { ReadableVeil.tone(of: cgImage) }.value
+        }
+        // The featured card is twice as wide as the grid's thumbnail is sharp.
+        guard card.featured,
+              let sharp = await ThumbnailPipeline.shared.thumbnail(for: cover, client: client, maxPixel: 1000),
+              !Task.isCancelled else { return }
+        image = sharp
     }
 }
 

@@ -959,5 +959,6 @@ checkElapsed()
 checkCartel()
 checkChapter()
 try await checkYearStory()
+try await checkYearCards()
 
 try await checkWidget()
