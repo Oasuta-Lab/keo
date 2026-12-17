@@ -3637,6 +3637,46 @@ To check by hand, on the simulator and on the device:
 5. Pile: the sentence counts the photos and the weight; « Envoyer dans la corbeille » is filled
    in the accent and asks the usual confirmation.
 
+### The chapters: the front page
+
+The second step of « Le Récit » makes the front page open like a chapter: the memory's year
+in big, how long ago, and a sentence about the day.
+
+- **The year is the title**: rounded black, 88 pt, scaled with the text but never past 112 so
+  that at AX3 the sentence stays on the photograph. White on the measured veil, like the title
+  it replaces, so it owes the same 3.5:1 (`FrontPage.Ink.title`).
+- **« Il y a trois ans, jour pour jour »**: « jour pour jour » only for today's memories; a day
+  picked in the calendar is not the same day to the day.
+- **The sentence is composed, never written** (`Chapter`, `Keo/UI/`, checked in
+  `Tests/chapitre.swift`): « Un samedi de décembre, à Larmor-Plage. « Noël » : dix photos,
+  entre 17 h et 19 h. » Each clause stands only above its threshold, and is left out rather
+  than softened below it:
+  - the folder when it holds at least half of the photos and its name says something a date
+    does not (`MorningPlan.telling`), in guillemets and with no preposition in front;
+  - the town when at least half of the photos were taken within the same kilometre — the index
+    gives the positions (`IndexStore.positions`), and `PlaceNamer` is asked once, for one
+    of them, from its cache first. A label that is only a country is dropped: « en », « au » or
+    « aux » would be a guess. « au Havre », « aux Sables-d'Olonne » are the article's own;
+  - the hours as a range of whole hours that holds every photo, and past four hours the
+    moments of the day (« du matin au soir »); left out if one photo has no time;
+  - the count in words up to twelve, feminine (« une photo »).
+- **One element for VoiceOver**, as before: the title of the day (with the year once), how
+  long ago, then the sentence. The year is not read a second time as a figure.
+- **Home's sections have a chapô**, read with their title as one header: « Tes dossiers » (the
+  pins, counted), « Dernières photos » (when the newest was taken, said like the latest
+  moment), « Ranger » (what it does, and that nothing goes to the trash without a yes). The
+  page ends on a colophon: the dated photos and videos, the years they span, and that all of
+  them are still on the Freebox — the trash is a folder of the Freebox too.
+
+To check by hand, on the device:
+
+1. A day with memories: the year in big, « jour pour jour », and a sentence that is true of
+   the photos (count them, look at their hours in the viewer).
+2. A memory whose photos carry a position: the town appears after the day, once named; in
+   airplane mode, before any naming, the sentence has no town rather than a wrong one.
+3. AX3: the year stops growing, the sentence wraps and stays on the photograph.
+4. VoiceOver on the photograph: one element, the year said once.
+
 ## Contrast and legibility
 
 Every screen went through the simulator in light and dark, at the default text size and at
