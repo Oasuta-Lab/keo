@@ -3702,6 +3702,40 @@ To check by hand, on the device:
    each with its hours.
 4. AX3: the folder's title stops at 60 pt and the first photos stay on screen.
 
+### The chapters: the « Ce jour-là » widget
+
+The widget tells one memory the way Home does: the photo, and under it — on paper rather
+than over the picture — the year in big, how long ago, and what that year was. The chips
+« il y a 2 ans » on every cell are gone: a chip said which, the page says what.
+
+- **Small**: photo over the year and « Il y a trois ans, jour pour jour »; past the xLarge text
+  size, « Il y a trois ans » alone rather than a line cut mid-word. **Medium**: the panel beside
+  the photo, with the note. **Large**: the panel under the photo, with the note.
+- **The note is the app's** (`MemoryNotes`, `Keo/Media/`): « Noël · 10 photos », the folder
+  that holds the year when it says something (`FolderName.telling`, shared with `Chapter`),
+  then the count. The query stops at 200; when it is full, the oldest year may be cut, and its
+  count is left out rather than printed short. It travels in the manifest (`notes`, version 4),
+  in the order of the images; the widget only lays it out.
+- **« Jour pour jour » holds**: the widget shows only the memories of the day the manifest was
+  stamped and refuses them past midnight (`WidgetManifest.ago`, words up to twelve).
+- **Colours**: the extension has no asset catalog, so the panel's paper white and near black,
+  and the app's Muted on each, are written in `WidgetManifest.Panel`, where the check command
+  holds the note to 5:1 (5.69 and 5.94 measured on the simulator).
+- **One element for VoiceOver**: « Ce jour-là en 2023, il y a trois ans, jour pour jour. Noël
+  · 10 photos. » The year is said once.
+- The type grows with the reader's setting up to xxxLarge, where the panel is full.
+- Nothing changes in what the widget may do: it reads files from the shared container, and
+  `checkKeoOnlyMovesToItsTrash` still fails if `KeoWidget/` reaches the network.
+
+To check by hand, on the device:
+
+1. The three sizes on the Home Screen on a day with memories: the year, « jour pour jour »,
+   and a note that matches the day in « Ce jour-là ».
+2. A day whose memories sit in a folder with a real name: the note names it, without its
+   sort prefix.
+3. Text size at its largest: the small widget says « Il y a trois ans », nothing cut.
+4. The day after, before opening Keo: « Ouvre Keo pour les photos d'aujourd'hui ».
+
 ## Contrast and legibility
 
 Every screen went through the simulator in light and dark, at the default text size and at
