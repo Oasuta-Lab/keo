@@ -102,5 +102,55 @@ func checkChapter() {
     assert(HumanDate.story(at(17, 0), year: false, locale: french, calendar: calendar)
            == "Un samedi de décembre", "le jour raconté, sans l'année que la page montre en grand")
 
-    print("ok — chapitres : heures, nombres, dossier, lieu et phrase d'ouverture, chacun sous son seuil")
+    // --- la grille : l'étendue ------------------------------------------------------------
+    func on(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 15) -> Date {
+        calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h))!
+    }
+    func span(_ a: Date, _ b: Date) -> String {
+        Chapter.span(from: a, to: b, calendar: calendar, locale: french)
+    }
+    assert(span(on(2025, 8, 10), on(2025, 8, 10, 20)) == "Le 10 août 2025", span(on(2025, 8, 10), on(2025, 8, 10)))
+    assert(span(on(2025, 8, 10), on(2025, 8, 12)) == "Du 10 au 12 août 2025", span(on(2025, 8, 10), on(2025, 8, 12)))
+    assert(span(on(2025, 8, 1), on(2025, 8, 3)) == "Du 1er au 3 août 2025", "le premier du mois s'écrit 1er")
+    assert(span(on(2025, 7, 28), on(2025, 8, 3)) == "Du 28 juillet au 3 août 2025",
+           span(on(2025, 7, 28), on(2025, 8, 3)))
+    assert(span(on(2024, 12, 28), on(2025, 1, 3)) == "Du 28 décembre 2024 au 3 janvier 2025",
+           span(on(2024, 12, 28), on(2025, 1, 3)))
+    assert(span(on(2025, 4, 2), on(2025, 6, 30)) == "D'avril à juin 2025",
+           "au-delà de deux mois, les mois, avec l'élision — \(span(on(2025, 4, 2), on(2025, 6, 30)))")
+    assert(span(on(2019, 7, 2), on(2021, 3, 30)) == "De juillet 2019 à mars 2021",
+           span(on(2019, 7, 2), on(2021, 3, 30)))
+    assert(span(on(2009, 7, 2), on(2021, 3, 30)) == "De 2009 à 2021", "au-delà de deux ans, les années")
+
+    // --- la grille : le chapô --------------------------------------------------------------
+    let holiday = (0..<48).map { n in
+        photo("2025/08 Bretagne", "IMG_\(n).jpg", on(2025, 8, 10 + n % 3, n < 45 ? 15 : 10))
+    }
+    let summary = Chapter.summary(holiday, calendar: calendar, locale: french)
+    assert(summary == "Du 10 au 12 août 2025. 48 photos, presque toutes l'après-midi.",
+           "quatre sur cinq suffisent pour « presque toutes » — \(summary ?? "rien")")
+    let three = Array(holiday.prefix(3))
+    let few = Chapter.summary(three, calendar: calendar, locale: french)
+    assert(few == "Du 10 au 12 août 2025. Trois photos.",
+           "sous six photos, pas de « toutes l'après-midi » — \(few ?? "rien")")
+    let evening = (0..<6).map { photo("x", "s\($0).jpg", on(2025, 8, 10, 20)) }
+    assert(Chapter.summary(evening, calendar: calendar, locale: french)
+           == "Le 10 août 2025. Six photos, toutes le soir.", "toutes, quand c'est toutes")
+    let undatedToo = Chapter.summary(three + [photo("x", "n.jpg", nil)], calendar: calendar, locale: french)
+    assert(undatedToo == "Quatre photos.", "une photo sans date : pas d'étendue — \(undatedToo ?? "rien")")
+    assert(Chapter.summary([], calendar: calendar) == nil, "rien à résumer")
+
+    // --- Ce jour-là : les moments ---------------------------------------------------------
+    let day = [photo("x", "a.jpg", at(9, 0)), photo("x", "b.jpg", at(10, 30)),
+               photo("x", "c.jpg", at(16, 0)), photo("x", "d.jpg", at(17, 30)),
+               photo("x", "e.jpg", at(19, 0)), photo("x", "f.jpg", nil)]
+    let moments = Chapter.momentSections(day, calendar: calendar)
+    assert(moments.map(\.title) == ["Le matin", "L'après-midi", "Le soir", "Sans heure"],
+           "la journée dans l'ordre vécu, et ce qui n'a pas d'heure à la fin — \(moments.map(\.title))")
+    assert(moments.map(\.startIndex) == [0, 2, 4, 5] && moments.map(\.items.count) == [2, 2, 1, 1],
+           "chaque moment sait où il commence dans la grille")
+    assert(moments.last?.id == MediaGrouping.undatedID && Set(moments.map(\.id)).count == 4,
+           "des identifiants distincts, pour le défilement")
+
+    print("ok — chapitres : heures, nombres, dossier, lieu, phrase d'ouverture, chapô des grilles et moments")
 }

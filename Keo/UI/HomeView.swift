@@ -664,22 +664,10 @@ struct HomeView: View {
         Chapter.opening(group.items, towns: towns)
     }
 
-    /// One geocoder question at most, for the spot most of the year's photos gather around,
-    /// and none at all when the index knows no position for half of them.
     private func nameTowns(of group: FrontPage.Year) async {
-        let positions = (try? await IndexStore.shared.positions(of: group.items)) ?? [:]
-        guard let gathering = Chapter.gathering(positions, among: group.items.count) else {
-            towns = [:]
-            return
-        }
-        let lookup = await PlaceNamer.shared.name(latitude: gathering.latitude,
-                                                  longitude: gathering.longitude)
-        guard !Task.isCancelled, case .named(let label) = lookup,
-              let town = Chapter.town(of: label) else {
-            towns = [:]
-            return
-        }
-        towns = Dictionary(uniqueKeysWithValues: gathering.members.map { ($0, town) })
+        let named = await Chapter.towns(of: group.items)
+        guard !Task.isCancelled else { return }
+        towns = named
     }
 
     /// « Vendredi · 14 éléments ». The count comes with the pins' statistics, and is left out

@@ -16,6 +16,9 @@ struct BrowserView: View {
     /// An order this grid keeps whatever the owner chose elsewhere. « Ce jour-là » is a day
     /// to relive from the morning on; the owner's choice for every other grid stays theirs.
     var fixedOrder: ItemOrder?
+    /// A day cut into its moments (« Le matin », « Le soir ») rather than into dates: « Ce
+    /// jour-là » is one day, and its sections by date would all be the same one.
+    var moments = false
     /// The light this grid is lit by when its host draws the ground. « Ce jour-là » keeps one
     /// field across its years, so a year's light fades in over the last one's instead of
     /// starting from grey with every fresh grid.
@@ -51,6 +54,8 @@ struct BrowserView: View {
 
     /// Only built when sorting by date — grouping a name-sorted grid by month would be noise.
     @State private var sections: [MediaSection] = []
+    /// The sentence under a day's or a moment's header: when it was, from its photos.
+    @State private var chapos: [MediaSection.ID: String] = [:]
     /// Which section is under the top edge. Deliberately a reference the rail reads for
     /// itself rather than `@State` this view reads: a `@State` write re-evaluates this
     /// whole body, and the preference publishes on every scroll frame.
@@ -130,6 +135,14 @@ struct BrowserView: View {
 
     private var sectioned: Bool { order != .name && !sections.isEmpty }
 
+    /// A folder of photos opens like a chapter: its name in big and a sentence about it.
+    /// Not the root, whose name is the box's, and not a listing by name, which is a filing
+    /// cabinet rather than a story.
+    private var opensAsChapter: Bool {
+        guard let path = source.folderPath, path != FreeboxClient.rootPath else { return false }
+        return order != .name && !contents.media.isEmpty && !selecting
+    }
+
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: granularity.cellWidth), spacing: 2)]
     }
@@ -148,7 +161,12 @@ struct BrowserView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    if let masthead { masthead }
+                    if let masthead {
+                        masthead
+                    } else if opensAsChapter {
+                        ChapterHead(title: title, summary: Chapter.summary(contents.media),
+                                    palette: palette)
+                    }
                     if isPile, !contents.isEmpty { PileHead(shown: contents.media + contents.documents) }
 
                     if !contents.folders.isEmpty {
@@ -186,7 +204,16 @@ struct BrowserView: View {
                     if sectioned {
                         ForEach(sections) { section in
                             Section {
-                                grid(section.items)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    if let chapo = chapos[section.id] {
+                                        Text(chapo)
+                                            .font(.subheadline)
+                                            .foregroundStyle(Theme.muted)
+                                            .padding(.horizontal, 16)
+                                            .padding(.bottom, 6)
+                                    }
+                                    grid(section.items)
+                                }
                             } header: {
                                 SectionHeader(section: section, palette: palette)
                             }
@@ -1102,11 +1129,25 @@ struct BrowserView: View {
             + "looking=\(looking ?? "nil") kept=\(kept)")
     }
 
+    /// A day or a moment says its hours: « Entre 16 h et 17 h ». A month is long enough that
+    /// its dates are already in its title, and a section with an undated photo says nothing.
+    private static func chapo(of section: MediaSection) -> String? {
+        let isDay = section.id.split(separator: "-").count == 3 && !section.id.hasPrefix("moment")
+        guard isDay || section.id.hasPrefix("moment-") else { return nil }
+        let dates = section.items.compactMap(\.captureDate)
+        guard dates.count == section.items.count else { return nil }
+        return Chapter.hours(dates).map(Chapter.capitalised)
+    }
+
     private func rebuildSections() {
         let looking = cursor.id
         sections = order == .name
             ? []
-            : MediaGrouping.sections(from: contents.media, granularity: granularity)
+            : moments ? Chapter.momentSections(contents.media)
+                      : MediaGrouping.sections(from: contents.media, granularity: granularity)
+        chapos = Dictionary(uniqueKeysWithValues: sections.compactMap { section in
+            Self.chapo(of: section).map { (section.id, $0) }
+        })
         // Keep the period the reader was on if it still exists. Resetting to the first
         // section threw the rail's highlight back to the top every time a batch of dates
         // landed — which, during an indexing pass, is every few seconds.
@@ -1177,6 +1218,42 @@ struct BrowserView: View {
 }
 
 // MARK: - Sections
+
+/// The top of a folder's grid: its name as a title, and what it holds in one sentence
+/// (`Chapter.summary`). One header for VoiceOver, read before the photos.
+private struct ChapterHead: View {
+    let title: String
+    let summary: String?
+    let palette: PhotoLight.Palette
+    @Environment(\.colorScheme) private var colorScheme
+    /// Big like a chapter's title, capped so a long folder name at AX3 still leaves the
+    /// first row of photos on screen.
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 40
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: min(size, 60), weight: .black, design: .rounded))
+                .foregroundStyle(Color(light: PhotoLight.title(palette, Contrast.Appearance(colorScheme))))
+                .lineLimit(3)
+                .minimumScaleFactor(0.6)
+            if let summary {
+                Text(summary)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        // Clear of the timeline rail's year label over the top trailing corner.
+        .padding(.leading, 16)
+        .padding(.trailing, 56)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
 
 private struct SectionHeader: View {
     let section: MediaSection
