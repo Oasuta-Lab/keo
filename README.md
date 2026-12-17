@@ -3767,6 +3767,49 @@ To check by hand, on the device:
 3. Text size at its largest: the small widget says « Il y a trois ans », nothing cut.
 4. The day after, before opening Keo: « Ouvre Keo pour les photos d'aujourd'hui ».
 
+## « Ton année »
+
+Borrowed from « Le Rituel »: one calendar year told from the index, in the style of the
+chapters. The story is composed by `YearStory` (`Keo/UI/`, checked in `Tests/tonannee.swift`)
+from one query, `IndexStore.yearMedia`: the year's photos and videos, by **capture date only**,
+in the local calendar like every other year in the app, without the pile and without the
+hidden half of a Live Photo, each with its position when the index knows one and whether it is
+a favourite. A file copied to the NAS in December is not a December memory; a file without a
+capture date belongs to no year at all.
+
+A wrong sentence about a year of somebody's life is worse than none, so every piece has a
+threshold and is left out below it:
+
+- **The year** needs 20 dated photos and videos to be told at all; thinner years are not in the
+  choice. « Jusqu'ici » while the year is running, « La dernière, pour l'instant » on its last
+  photo.
+- **The figures** are counts, never estimates: photos, videos, days with photos, favourites.
+- **The strong months** hold at least half again their share of the year (over the months
+  already lived, while it runs) and at least 20 photos; four at most, in the order of the year.
+  A flat year has none, and says nothing about it. Each says how many photos over how many
+  days, then:
+  - the folder that holds them, when its name says something (`MorningPlan.telling`):
+    « toutes » for every one, « presque toutes » from four in five, « dont 52 » from half;
+  - the town, only from four in five (« Presque toutes à Larmor-Plage »), counted over every
+    photo of the month — one without a position or a name counts against.
+- **The busiest day** from 10 photos, and only when no other day ties: two days at 86 are not
+  « le jour le plus photographié ». Its hours as `Chapter.hours` says them.
+- **The folders** of the year from 10 photos, by their spoken name, never « Vrac », « DCIM » or
+  « 2025-08 »; their span and their count in that year.
+- **The places**: the fullest one-kilometre cells (10 photos, or a twentieth of the placed ones),
+  five at most, named by `PlaceNamer` — a handful of questions, the cache first. Towns only,
+  never a country, never coordinates; no count per town, since a town spans several cells.
+  Always with what it rests on: « D'après les 412 photos situées, sur 1 214 ».
+- **The cover** is the most recent favourite of the year, otherwise the photo in the middle of
+  the busiest day. The page never claims it is « the » photo of the year.
+- **Comparisons only on a complete index**: « C'est l'année la plus photographiée », « Plus
+  qu'en 2025 : 1 214 contre 860 » (a fifth apart at least, and while the year runs only when it
+  is already ahead), « Des photos chaque mois ». A folder the walk has not read yet would make a
+  busy year look quiet, so on a partial index none of them is said.
+
+What is deliberately not said: « ton premier ski » or any first time (the index cannot know
+what a folder is about), a photo « la plus marquante », averages, a count of places.
+
 ## Contrast and legibility
 
 Every screen went through the simulator in light and dark, at the default text size and at

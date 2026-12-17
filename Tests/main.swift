@@ -957,5 +957,6 @@ try await checkInfoPlace()
 checkElapsed()
 checkCartel()
 checkChapter()
+try await checkYearStory()
 
 try await checkWidget()

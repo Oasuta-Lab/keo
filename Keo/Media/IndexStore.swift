@@ -4057,6 +4057,56 @@ actor IndexStore {
         return items(from: statement).first
     }
 
+    /// One year's photos and videos, oldest first, for « Ton année »: each with its position
+    /// when the index knows one, and the favourites among them. The year is the local
+    /// calendar's, like every other year in the app, and the capture date is the only date
+    /// read — a file copied to the NAS in December is not a December memory.
+    ///
+    /// A whole year in memory is a few thousand rows of six short columns: cheaper than a
+    /// dozen aggregates, and it lets the story be composed and checked outside SQL.
+    func yearMedia(_ year: Int, calendar: Calendar = .current) throws
+        -> (items: [Item], favourites: Set<Item.ID>) {
+        try open()
+        guard let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1)),
+              let end = calendar.date(from: DateComponents(year: year + 1, month: 1, day: 1))
+        else { return ([], []) }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("""
+            SELECT d.path, fi.name, fi.size, fi.capture, fi.kind, fi.cid, fi.geo, fi.lat, fi.lon,
+                   EXISTS (SELECT 1 FROM favourite f
+                           WHERE f.path = d.path || '/' || fi.name AND f.size = fi.size)
+            FROM file fi JOIN folder d ON d.id = fi.folder_id
+            WHERE fi.kind IN (1, 2) AND fi.live = 0 AND \(Self.kept())
+              AND fi.capture >= ?1 AND fi.capture < ?2
+            ORDER BY fi.capture, d.path, fi.name
+            """, into: &statement)
+        sqlite3_bind_double(statement, 1, start.timeIntervalSince1970)
+        sqlite3_bind_double(statement, 2, end.timeIntervalSince1970)
+        var items: [Item] = []
+        var favourites: Set<Item.ID> = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let folder = sqlite3_column_text(statement, 0),
+                  let name = sqlite3_column_text(statement, 1) else { continue }
+            var item = Item(path: String(cString: folder) + "/" + String(cString: name),
+                            name: String(cString: name), isDirectory: false,
+                            size: sqlite3_column_int64(statement, 2), modified: nil,
+                            mimeType: Item.Kind(code: Int(sqlite3_column_int64(statement, 4)))?
+                                .mimeHint,
+                            captureDate: Date(timeIntervalSince1970: sqlite3_column_double(statement, 3)))
+            if let raw = sqlite3_column_text(statement, 5) { item.contentID = String(cString: raw) }
+            if sqlite3_column_type(statement, 6) != SQLITE_NULL {
+                item.place = sqlite3_column_int64(statement, 6) == 1
+                    ? .at(latitude: sqlite3_column_double(statement, 7),
+                          longitude: sqlite3_column_double(statement, 8))
+                    : .nowhere
+            }
+            if sqlite3_column_int64(statement, 9) == 1 { favourites.insert(item.id) }
+            items.append(item)
+        }
+        return (items, favourites)
+    }
+
     private static let surpriseFilter =
         "fi.kind IN (1, 2) AND fi.capture IS NOT NULL AND fi.live = 0 AND \(kept())"
 
