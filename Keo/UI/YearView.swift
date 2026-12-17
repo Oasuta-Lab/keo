@@ -204,7 +204,9 @@ struct YearView: View {
         if !story.months.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 sectionHead(story.months.count > 1 ? "Les mois forts" : "Le mois fort",
-                            chapo: "Ceux qui tiennent bien plus que leur part de l'année.")
+                            chapo: story.months.count > 1
+                                ? "Ceux qui tiennent bien plus que leur part de l'année."
+                                : "Celui qui tient bien plus que sa part de l'année.")
                 VStack(spacing: 0) {
                     ForEach(Array(story.months.enumerated()), id: \.element.id) { index, month in
                         if index > 0 { Divider().padding(.leading, 16) }

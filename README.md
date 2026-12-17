@@ -3827,7 +3827,7 @@ a folder, the first and the last day) are pushed through the destinations it dec
   and a colophon that says nothing was written on the Freebox. The light is the cover's.
 - **Rows** put the thumbnail beside the words, and above them at the accessibility sizes.
 - **VoiceOver**: the eyebrow, the year and its figures are one header (« Ton année 2025. 138
-  photos et une vidéo, sur 33 jours. »); each row is one button; the cover is decoration.
+  photos et une vidéo sur 33 jours. »); each row is one button; the cover is decoration.
 - **Reduce Motion**: the year changes without its numeric transition, the page without a fade.
 - The towns arrive after the page: it is whole without them, and a place named late is better
   than a page held back for the geocoder.
