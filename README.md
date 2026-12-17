@@ -516,6 +516,47 @@ To check by hand, on the device:
    changes the year and the year in big.
 10. Largest text size: the chips grow and the row scrolls sideways.
 
+### Surprends-moi
+
+A round button with a die, at the top of Home beside the calendar and the bell, opens a photo
+at random: **a year first**, drawn among the years that have photos, **then a photo of that
+year** (`Surprise`, `Keo/Media/`, checked in `Tests/hasard.swift` on the real SQLite with a
+seeded generator). The year first because a library is lopsided: drawn over every photo, the
+dice would nearly always land in the two or three years of a first child, and 2009 with its
+twelve photos would never come up.
+
+- **What can come up**: dated photos **and videos**. A moment filmed is a memory as much as
+  one photographed, and the viewer plays it. Not the hidden half of a Live Photo (its still
+  stands for the moment), not a document, not a file without a capture date (no year to draw;
+  the copy date is never used), not the « À supprimer » pile, not an excluded folder — Keo's
+  trash among them. The draw refuses excluded folders on its own, not only the walk: a row
+  indexed before a rule changed, or a browse into the trash, must still never be a surprise.
+- **Two queries per throw**: the count of photos per year and per folder (one `GROUP BY`), then
+  the one file the draw landed on (`OFFSET` in that folder and year). Nothing is kept in
+  memory between throws.
+- **Again**: in the viewer, a die in its own bubble at the left of the action bar, mirroring
+  the Live one at the right (beside the glyphs' row on a video, below the transport).
+  It replaces the photo, and the next throw lands **in another year**
+  whenever the library has more than one: the same year twice reads as the dice not having
+  been thrown. The pager holds one page, so a swipe never brings back a photo already passed.
+- **No shake.** Keo already answers a shake: it is the iOS undo, wired through `Undoer` and
+  reaching further back than the banner. A shake that sometimes undoes and sometimes draws a
+  photo would make both unreliable, and a shake while walking would throw away the photo on
+  screen. The button is the one door.
+- **No Live Photo play** on a surprise, for now: the viewer gets the still without its video.
+
+To check by hand:
+
+1. Home: the die sits left of the calendar, same glass on the photo, same quiet fill on the
+   plain page. VoiceOver says « Surprends-moi ».
+2. A tap opens a photo full screen; its date says « · il y a N ans » when it has one.
+3. The die at the bottom left: another photo, from another year; again and again, videos
+   among them, play in the bar.
+4. Something in « À supprimer », and a folder holding only that: it never comes up.
+5. AX3: the three round buttons go under the logotype, in a row of their own, rather than
+   squeezing the date into a column of letters; the die in the viewer stops growing like the
+   bar's glyphs.
+
 ### A reminder in the morning
 
 « Ce jour-là » only works if someone opens it on the day. A notification at **9 h** says what

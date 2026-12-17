@@ -44,6 +44,10 @@ struct HomeView: View {
     @State private var triage: TriageRequest?
     @State private var duel: DuelRequest?
     @State private var mapping: PlacesRequest?
+    /// The photo « Surprends-moi » landed on, open over the page.
+    @State private var surprise: Item?
+    @State private var surpriseAnchor: Item.ID?
+    @State private var throwing = false
     /// Photos the map can show, or nil until counted.
     @State private var placed: Int?
     /// « 61 groupes · jusqu'à 1,2 Go », or nil until computed.
@@ -240,6 +244,13 @@ struct HomeView: View {
         .fullScreenCover(item: $duel, onDismiss: { Task { await load() } }) { request in
             DuelView(client: client, request: request)
         }
+        // A cover, like every viewer: nothing is pushed, so no destination is declared.
+        .fullScreenCover(item: $surprise) { start in
+            ViewerView(client: client, items: [start], start: start, anchor: $surpriseAnchor) { shown in
+                var dice = SystemRandomNumberGenerator()
+                return try? await Surprise.photo(in: IndexStore.shared, after: shown, using: &dice)
+            }
+        }
         // A cover, like the sort and the duel: the map is the root of its own stack.
         .fullScreenCover(item: $mapping, onDismiss: { Task { await countPlaced() } }) { _ in
             PlacesMapView(client: client)
@@ -335,38 +346,21 @@ struct HomeView: View {
     /// lower down — so the screen opens on one typographic idea instead of two.
     ///
     /// No tile: the icon is already on the phone's home screen, one gesture away, and repeating
-    /// it here is a habit from the web. The two round buttons are siblings of the photograph,
+    /// it here is a habit from the web. The round buttons are siblings of the photograph,
     /// not part of it: inside the element that opens the year, VoiceOver would merge them away.
     private func topBar(onPhoto: Bool) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(Self.today)
-                    .font(.caption2.weight(.semibold))
-                    .tracking(1)
-                    .textCase(.uppercase)
-                    .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(FrontPage.Ink.date.opacity))
-                                             : AnyShapeStyle(Theme.muted))
-                    .fixedSize(horizontal: false, vertical: true)
-                logotype
-                    .foregroundStyle(onPhoto ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
-                if showingStamp {
-                    Text(BuildStamp.text)
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(FrontPage.Ink.date.opacity))
-                                                 : AnyShapeStyle(.tertiary))
-                        .transition(.opacity)
-                }
+        // Three round buttons beside the date leave it a column of a few letters at the
+        // largest sizes (« ME / RCR / EDI »): when they do not fit beside it, they go under
+        // the logotype, in a row of their own.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 8) {
+                masthead(onPhoto: onPhoto)
+                Spacer(minLength: 8)
+                roundButtons(onPhoto: onPhoto)
             }
-            Spacer(minLength: 8)
-            if summary?.isEmpty == false {
-                Button { pickingDay = true } label: {
-                    round("calendar", onPhoto: onPhoto)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(shownDay.map { "Jour affiché : \($0.label)" }
-                                    ?? "Choisir un autre jour")
-                .accessibilityHint("Revoir les souvenirs d'un autre jour de l'année")
-                morningBell(onPhoto: onPhoto)
+            VStack(alignment: .leading, spacing: 12) {
+                masthead(onPhoto: onPhoto)
+                HStack(spacing: 8) { roundButtons(onPhoto: onPhoto) }
             }
         }
         // Closes on its own: the trapdoor is for the day you wonder which build is in your
@@ -375,6 +369,51 @@ struct HomeView: View {
             guard showingStamp else { return }
             try? await Task.sleep(for: .seconds(8))
             withAnimation(.snappy) { showingStamp = false }
+        }
+    }
+
+    private func masthead(onPhoto: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(Self.today)
+                .font(.caption2.weight(.semibold))
+                .tracking(1)
+                .textCase(.uppercase)
+                .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(FrontPage.Ink.date.opacity))
+                                         : AnyShapeStyle(Theme.muted))
+                .fixedSize(horizontal: false, vertical: true)
+            logotype
+                .foregroundStyle(onPhoto ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
+            if showingStamp {
+                Text(BuildStamp.text)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(FrontPage.Ink.date.opacity))
+                                             : AnyShapeStyle(.tertiary))
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func roundButtons(onPhoto: Bool) -> some View {
+        if summary?.isEmpty == false {
+            // A round button beside the two of « Ce jour-là » rather than a row lower
+            // down: a game with the whole library, at the top of the page opened every
+            // day, as quiet as the bell.
+            Button { throwDice() } label: {
+                round("dice", onPhoto: onPhoto)
+            }
+            .buttonStyle(.plain)
+            .disabled(throwing)
+            .accessibilityLabel("Surprends-moi")
+            .accessibilityHint("Ouvre une photo au hasard, d'une année au hasard")
+            Button { pickingDay = true } label: {
+                round("calendar", onPhoto: onPhoto)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(shownDay.map { "Jour affiché : \($0.label)" }
+                                ?? "Choisir un autre jour")
+            .accessibilityHint("Revoir les souvenirs d'un autre jour de l'année")
+            morningBell(onPhoto: onPhoto)
         }
     }
 
@@ -405,6 +444,16 @@ struct HomeView: View {
                                 : AnyShapeStyle(.quaternary.opacity(0.6)), in: Circle())
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
+    }
+
+    private func throwDice() {
+        guard !throwing else { return }
+        throwing = true
+        Task {
+            defer { throwing = false }
+            var dice = SystemRandomNumberGenerator()
+            surprise = try? await Surprise.photo(in: IndexStore.shared, using: &dice)
+        }
     }
 
     private func backToToday(onPhoto: Bool) -> some View {

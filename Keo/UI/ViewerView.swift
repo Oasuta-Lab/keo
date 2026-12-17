@@ -19,6 +19,10 @@ struct ViewerView: View {
     let companions: [Item.ID: Item]
     /// Reported back so the grid knows which cell to fly home to, and scrolls it into view.
     @Binding var anchor: Item.ID?
+    /// Opened by « Surprends-moi »: another throw of the dice, which replaces the photo.
+    /// Given the photo on screen, so the next throw can land in another year.
+    let reroll: ((Item) async -> Item?)?
+    @State private var rerolling = false
 
     @EnvironmentObject private var downloader: Downloader
     @Environment(\.dismiss) private var dismiss
@@ -60,8 +64,10 @@ struct ViewerView: View {
     @State private var indexByID: [Item.ID: Int]
 
     init(client: FreeboxClient, items: [Item], companions: [Item.ID: Item] = [:],
-         start: Item, anchor: Binding<Item.ID?>, pile: Bool = false) {
+         start: Item, anchor: Binding<Item.ID?>, pile: Bool = false,
+         reroll: ((Item) async -> Item?)? = nil) {
         self.client = client
+        self.reroll = reroll
         _items = State(initialValue: items)
         self.pile = pile
         self.companions = companions
@@ -426,6 +432,19 @@ struct ViewerView: View {
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
+            // The dice mirror the Live bubble, on the other side: like it, they change what is
+            // on screen and record nothing, so they stay out of the capsule.
+            // Bottom-aligned, so on a video, where the bar spans the width and the transport
+            // takes its upper left, the dice sit beside the glyphs' row and not on the play
+            // button.
+            .overlay(alignment: .bottomLeading) {
+                if reroll != nil {
+                    diceButton
+                        .modifier(BarSurface(shape: AnyShape(Circle()), morphing: morphing,
+                                             id: "dice", in: glassSpace,
+                                             tint: palette.bottom, glass: glass(palette.bottom)))
+                }
+            }
             .animation(.snappy(duration: 0.25), value: hasLive)
             .animation(.snappy(duration: 0.25), value: currentPlayer != nil)
             .padding(.horizontal, 16)
@@ -486,6 +505,37 @@ struct ViewerView: View {
         }
         .padding(.horizontal, 6)
         .disabled(current == nil)
+    }
+
+    private var diceButton: some View {
+        Button { throwAgain() } label: {
+            Image(systemName: "dice")
+                .font(.title3.weight(.medium))
+                .foregroundStyle(.white)
+                .symbolEffect(.bounce, value: currentID)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 56, height: 56)
+                .contentShape(Circle())
+                .accessibilityShowsLargeContentViewer()
+        }
+        .disabled(rerolling)
+        .accessibilityLabel("Une autre photo au hasard")
+    }
+
+    /// The pager holds one page; the next throw replaces it rather than adding a second, so a
+    /// swipe never brings back a photo the dice have already moved past.
+    private func throwAgain() {
+        guard let reroll, let current, !rerolling else { return }
+        rerolling = true
+        Task {
+            defer { rerolling = false }
+            guard let next = await reroll(current) else { return }
+            livePlaying = false
+            players = [:]
+            items = [next]
+            indexByID = Self.index(items)
+            currentID = next.id
+        }
     }
 
     /// Never `livephoto.slash`: in Photos that glyph means "Live effect disabled", a
