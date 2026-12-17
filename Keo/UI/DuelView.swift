@@ -45,9 +45,10 @@ enum SimilarTuning {
     #endif
 }
 
-/// The duel of similar photos, full screen on black: two photos side by side, keep A, keep B
-/// or keep both, then the next. It only fills the « À supprimer » pile and `kept`; the one way
-/// to the NAS stays the pile's own button, in the recap.
+/// The duel, as a face-off: two prints side by side on the photograph's light, the question
+/// « Laquelle on garde ? », a sentence that says what sets them apart, and the answers in
+/// words. It only fills the « À supprimer » pile and `kept`; the one way to the NAS stays the
+/// pile's own button, in the recap.
 ///
 /// Presented as a `fullScreenCover`, like the sort: no destination is declared here.
 struct DuelView: View {
@@ -55,10 +56,20 @@ struct DuelView: View {
     let request: DuelRequest
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var colorContrast
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var undoer: Undoer
 
     private enum Phase {
         case loading, printing, intro, comparing
+    }
+
+    /// What the box tells about one file when asked, at home: its pixel size, and for a video
+    /// its length.
+    private struct Measured {
+        var pixels: Faceoff.Pixels?
+        var length: Double?
     }
 
     @State private var phase = Phase.loading
@@ -71,13 +82,22 @@ struct DuelView: View {
     @State private var showingRecap = false
     @State private var showingReview = false
     @State private var enlarged: SimilarDuel.Side?
+    /// The haptics' triggers: a drop per decision, as in the deck, and a notch at the end.
     @State private var decisionsMade = 0
+    @State private var finishes = 0
     @State private var touchedPile = false
     @State private var pileKeys: Set<DiscardKey> = []
     @State private var pileTotals: (count: Int, bytes: Int64) = (0, 0)
     @State private var failure: String?
-    /// Seconds, read from the box at home: a length that differs is the strongest doubt.
-    @State private var lengths: [Item.ID: Double] = [:]
+    @State private var measured: [Item.ID: Measured] = [:]
+    /// The left photo's light, kept until the next round has given its own.
+    @State private var light: PhotoLight.Light?
+
+    /// The intro's figure: 88 pt as on the front page, never past 112.
+    @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 88
+    /// Under the largest sizes the prints keep this much height, and the page scrolls; never
+    /// more than 320 pt, or the answers fall two screens down.
+    @ScaledMetric(relativeTo: .body) private var tallPrint: CGFloat = 240
 
     private static let lookahead = 6
 
@@ -94,13 +114,17 @@ struct DuelView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+            LightField(palette: palette, base: PhotoLight.base(.dark), layout: .viewer)
+                .ignoresSafeArea()
             switch phase {
             case .loading:
                 ProgressView().tint(.white)
             case .printing:
                 printing
             case .intro:
-                if let duel { intro(duel) }
+                if let duel {
+                    if duel.groups.isEmpty { nothingToCompare(duel) } else { intro(duel) }
+                }
             case .comparing:
                 if let duel {
                     if showingRecap || duel.isFinished {
@@ -108,19 +132,25 @@ struct DuelView: View {
                                     preamble: duel.preamble(), discarded: duel.discarded,
                                     canUndo: !duel.decisions.isEmpty, busy: busy,
                                     reachable: reachable, pileKeys: pileKeys,
-                                    pileTotals: pileTotals, videos: videos, undo: undo,
-                                    resume: { showingRecap = false }, rescue: rescue,
+                                    pileTotals: pileTotals, videos: videos,
+                                    words: .init(finished: "Tout est départagé.",
+                                                 paused: "Comparaison en pause.",
+                                                 resume: "Reprendre"),
+                                    undo: undo, resume: { showingRecap = false }, rescue: rescue,
                                     close: { dismiss() })
-                    } else {
-                        comparing(duel)
+                    } else if let round = duel.current {
+                        comparing(duel, round)
                     }
                 }
             }
         }
         .preferredColorScheme(.dark)
         .background(ShakeCatcher { undo() })
-        .sensoryFeedback(.selection, trigger: decisionsMade)
+        .sensoryFeedback(.impact(flexibility: .solid, intensity: CardDeck.Feel.drop.intensity),
+                         trigger: decisionsMade)
+        .sensoryFeedback(.success, trigger: finishes)
         .task { await start() }
+        .task(id: duel?.current?.a.id) { await readLight() }
         .onChange(of: undoer.revision) { _, _ in Task { await readPile() } }
         .onDisappear { if touchedPile { undoer.changed() } }
         .sheet(isPresented: $showingReview, onDismiss: regroup) {
@@ -137,106 +167,150 @@ struct DuelView: View {
         }
     }
 
+    /// Always the dark light, like the sort: the face-off is dark in every appearance. Plain
+    /// black on the pages around it, and until the left photo has given its own.
+    private var palette: PhotoLight.Palette {
+        guard phase == .comparing, !showingRecap, duel?.current != nil, let light
+        else { return PhotoLight.Palette(top: .zero, middle: .zero, bottom: .zero, card: .zero) }
+        return PhotoLight.palette(for: light, .dark, increased: colorContrast == .increased)
+    }
+
     // MARK: Before the first round
 
     private var printing: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 0) {
             closeBar
-            Spacer()
-            Text("Empreintes des photos").font(.title3.bold())
-            ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
-                .tint(.white)
-                .padding(.horizontal, 40)
-            Text(progress.done.formatted() + " / " + progress.total.formatted())
-                .font(.callout.monospacedDigit())
-            Text("Keo regarde chaque photo qui a une voisine prise moins d'une minute avant "
-               + "ou après, pour savoir lesquelles se ressemblent. Rien ne quitte le téléphone, "
-               + "et ce qui est calculé est gardé.")
-                .font(.footnote)
-                .foregroundStyle(Theme.muted)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            Spacer()
-            Button("Comparer sans attendre") {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("EMPREINTES")
+                        .font(.footnote.weight(.semibold))
+                        .tracking(1)
+                        .foregroundStyle(Theme.muted)
+                    Text(progress.done.formatted())
+                        .font(.system(size: min(figureSize, 112), weight: .black, design: .rounded))
+                        .contentTransition(reduceMotion ? .opacity
+                                           : .numericText(value: Double(progress.done)))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                    Text("photos regardées sur " + progress.total.formatted())
+                        .font(.system(.title3, design: .rounded, weight: .bold))
+                    ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                        .tint(.white)
+                        .padding(.top, 18)
+                    Text("Keo regarde chaque photo qui a une voisine prise moins d'une minute avant "
+                       + "ou après, pour savoir lesquelles se ressemblent. Rien ne quitte le téléphone, "
+                       + "et ce qui est calculé est gardé.")
+                        .font(.body)
+                        .foregroundStyle(Theme.muted)
+                        .padding(.top, 18)
+                }
+                .accessibilityElement(children: .combine)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.top, 24)
+            }
+            capsule("Comparer sans attendre", accent: false) {
                 Task {
                     await SimilarityPass.shared.cancel()
                     await regroupFromStore()
                 }
             }
-            .frame(minHeight: 44)
+            .padding(.horizontal, 16)
             .padding(.bottom, 12)
         }
         .foregroundStyle(.white)
     }
 
+    /// A large figure and what it counts, the sentence of what is to gain, how it goes, then
+    /// « Commencer ».
     private func intro(_ duel: SimilarDuel) -> some View {
-        let protected = Set(library?.protected.keys ?? [:].keys)
-        let bytes = duel.groups.reduce(Int64(0)) {
-            $0 + SimilarGroups.freeable($1, protected: protected)
-        }
+        let page = Faceoff.overview(groups: duel.groups, bytes: freeable(duel), videos: videos)
         return VStack(spacing: 0) {
             closeBar
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(request.title).font(.title2.bold())
-                    if duel.groups.isEmpty {
-                        Text(videos ? "Aucune vidéo en double" : "Aucune photo à comparer")
-                            .font(.headline)
-                    } else {
-                        Text(SimilarGroups.summary(groups: duel.groups.count, bytes: bytes))
-                            .font(.headline)
-                        Text(breakdown(duel.groups))
-                            .font(.subheadline)
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(request.title.uppercased())
+                            .font(.footnote.weight(.semibold))
+                            .tracking(1)
                             .foregroundStyle(Theme.muted)
+                        Text(page.figure.formatted())
+                            .font(.system(size: min(figureSize, 112), weight: .black, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                        Text(page.label)
+                            .font(.system(.title2, design: .rounded, weight: .bold))
                     }
-                    ForEach(notes(duel), id: \.self) { line in
-                        Text(line).font(.footnote).foregroundStyle(Theme.muted)
-                    }
-                    Text(videos
-                         ? "Deux copies côte à côte, avec leur dossier, leur date et leur durée : tu "
-                           + "gardes l'une, l'autre ou les deux. L'étoile va à la copie rangée plutôt "
-                           + "qu'à celle d'un dossier de passage comme « Téléchargements » ; rien "
-                           + "n'est choisi pour toi, et ce que tu écartes va dans la pile « À supprimer »."
-                         : "Deux photos côte à côte : tu gardes l'une, l'autre ou les deux. L'étoile "
-                           + "est une suggestion, rien n'est choisi pour toi, et ce que tu écartes va "
-                           + "dans la pile « À supprimer ».")
-                        .font(.footnote)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(request.title + " : " + page.figure.formatted() + " " + page.label)
+                    .accessibilityAddTraits(.isHeader)
+                    Text(page.lead)
+                        .font(.title3)
+                        .padding(.top, 16)
+                    Text(Faceoff.howItGoes(videos: videos))
+                        .font(.body)
                         .foregroundStyle(Theme.muted)
+                        .padding(.top, 10)
+                    ForEach(notes(duel), id: \.self) { line in
+                        Text(line)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.muted)
+                            .padding(.top, 10)
+                    }
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 560, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
+                .padding(.horizontal, 24)
+                .padding(.top, 24)
+                .padding(.bottom, 16)
             }
-            VStack(spacing: 10) {
-                #if DEBUG
-                if !videos {
-                    Button {
-                        showingReview = true
-                    } label: {
-                        Label("Voir les groupes · seuil " + threshold.formatted(.number.precision(.fractionLength(2))),
-                              systemImage: "slider.horizontal.3")
-                    }
-                    .frame(minHeight: 44)
+            VStack(spacing: 6) {
+                capsule("Commencer", accent: true) {
+                    phase = .comparing
+                    prefetch()
                 }
-                #endif
-                if duel.groups.isEmpty {
-                    Button("Fermer") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .foregroundStyle(Color("OnAccent"))
-                } else {
-                    Button {
-                        phase = .comparing
-                        prefetch()
-                    } label: {
-                        Text("Commencer").frame(maxWidth: .infinity, minHeight: 32)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .foregroundStyle(Color("OnAccent"))
-                    .padding(.horizontal, 16)
-                }
+                tuning
             }
+            .padding(.horizontal, 16)
             .padding(.bottom, 12)
         }
         .foregroundStyle(.white)
+    }
+
+    /// Nothing to put face to face: a page, as everywhere else in Keo.
+    private func nothingToCompare(_ duel: SimilarDuel) -> some View {
+        let words = Faceoff.empty(videos: videos, alreadyDone: duel.alreadyDone)
+        // The preamble would only say again what the lead already says.
+        let hint = notes(duel).filter { $0 != duel.preamble() }.joined(separator: "\n\n")
+        return VStack(spacing: 0) {
+            closeBar
+            EmptyPage(title: words.title, lead: words.lead, hint: hint.isEmpty ? nil : hint) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Button("Fermer") { dismiss() }
+                        .buttonStyle(.borderedProminent)
+                        .foregroundStyle(Color("OnAccent"))
+                    tuning
+                }
+            }
+        }
+        .foregroundStyle(.white)
+    }
+
+    /// The debug-only way to the threshold, out of the way: a release build never shows it.
+    @ViewBuilder
+    private var tuning: some View {
+        #if DEBUG
+        if !videos {
+            Button("Calibrer le seuil (" + threshold.formatted(.number.precision(.fractionLength(2)))
+                   + ", debug)") {
+                showingReview = true
+            }
+            .font(.footnote)
+            .foregroundStyle(Theme.muted)
+            .frame(minHeight: 44)
+        }
+        #endif
     }
 
     private var closeBar: some View {
@@ -251,230 +325,255 @@ struct DuelView: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 8)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 
-    private func breakdown(_ groups: [SimilarGroups.Group]) -> String {
-        if videos {
-            let extra = groups.reduce(0) { $0 + $1.members.count - 1 }
-            return Plural.count(extra, "copie en trop", "copies en trop")
-        }
-        let similar = groups.filter { $0.kind == .similar }.count
-        let twins = groups.filter { $0.kind == .twins }.count
-        let copies = groups.filter { $0.kind == .copies }.count
-        var parts: [String] = []
-        if similar > 0 { parts.append(Plural.count(similar, "groupe de photos similaires", "groupes de photos similaires")) }
-        if twins > 0 { parts.append(Plural.count(twins, "même prise en deux fichiers", "mêmes prises en deux fichiers")) }
-        if copies > 0 { parts.append(Plural.count(copies, "copie probable", "copies probables")) }
-        return parts.joined(separator: " · ")
+    private func freeable(_ duel: SimilarDuel) -> Int64 {
+        let protected = Set(library?.protected.keys ?? [:].keys)
+        return duel.groups.reduce(Int64(0)) { $0 + SimilarGroups.freeable($1, protected: protected) }
     }
 
     private func notes(_ duel: SimilarDuel) -> [String] {
         var lines: [String] = []
         if let preamble = duel.preamble() { lines.append(preamble) }
-        if videos {
-            lines.append("Même nom et même taille, ce n'est pas une empreinte : c'est presque "
-                       + "toujours la même vidéo copiée deux fois, mais Keo ne compare pas le "
-                       + "contenu. Touche une vignette pour la lire avant de choisir.")
-            return lines
-        }
-        if progress.waiting > 0 {
-            lines.append("Hors de la maison : "
-                + Plural.count(progress.waiting, "photo n'a", "photos n'ont")
-                + " pas encore d'empreinte, faute de vignette sur le téléphone. "
-                + "Leurs ressemblances viendront au retour.")
-        }
-        if scope == nil {
-            lines.append("Depuis la bibliothèque, seules les photos déjà vues ont une empreinte. "
-                       + "Pour un dossier entier, lance la comparaison depuis son menu ….")
+        if !videos, let waiting = Faceoff.waiting(progress.waiting, home: reachable,
+                                                    wholeLibrary: scope == nil) {
+            lines.append(waiting)
         }
         return lines
     }
 
-    // MARK: The duel
+    // MARK: The face-off
 
-    private func comparing(_ duel: SimilarDuel) -> some View {
-        VStack(spacing: 0) {
-            topBar(duel)
-            if duel.decisions.isEmpty, let preamble = duel.preamble() {
-                Text(preamble)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.muted)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 6)
-            }
-            if let round = duel.current {
-                let star = suggestion(round)
-                Group {
-                    if let side = enlarged {
-                        enlargedView(round, side: side)
-                    } else {
-                        HStack(alignment: .center, spacing: 8) {
-                            side(.a, round, star: star)
-                            side(.b, round, star: star)
+    private func comparing(_ duel: SimilarDuel, _ round: SimilarDuel.Round) -> some View {
+        let star = suggestion(round)
+        let (a, b) = (facts(round.a), facts(round.b))
+        let key = round.a.id + "|" + round.b.id
+        return VStack(spacing: 0) {
+            topBar(duel, round)
+            Group {
+                if typeSize.isAccessibilitySize {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            if enlarged == nil { header(duel, round, a, b, star) }
+                            pair(duel, round, a, b, star)
+                                .frame(height: enlarged == nil ? min(tallPrint, 320) : min(tallPrint * 1.6, 520))
+                            captions(a, b)
+                            choices(duel, star)
                         }
-                        .padding(.horizontal, 8)
                     }
+                } else {
+                    if enlarged == nil { header(duel, round, a, b, star) }
+                    pair(duel, round, a, b, star)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    captions(a, b)
+                    choices(duel, star)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .id(round.a.id + "|" + round.b.id)
-                .task(id: round.a.id + "|" + round.b.id) { await readLengths(round) }
-                if let star {
-                    Label((star.side == .a ? "A" : "B") + " : " + star.reason, systemImage: "star.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.yellow)
-                        .padding(.top, 6)
-                        .accessibilityLabel("Suggestion : " + noun + " " + (star.side == .a ? "A" : "B")
-                                            + ", " + star.reason)
-                }
-                if videos { doubts(round, star: star) }
-                bottomBar(duel)
             }
+            .id(key)
+            .transition(.opacity)
         }
+        .task(id: key) { await measure(round) }
     }
 
-    private func topBar(_ duel: SimilarDuel) -> some View {
-        HStack {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Fermer")
-            Spacer()
-            VStack(spacing: 2) {
-                Text(duel.current?.group.title ?? request.title).font(.headline).lineLimit(1)
-                Text(duel.progressLabel())
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(Theme.muted)
-                    .accessibilityLabel("Groupe " + duel.progressLabel())
-            }
-            Spacer()
-            Button("Terminer") { showingRecap = true }
+    /// Close, the group and « Terminer » on one line while every word fits whole; otherwise
+    /// the two buttons share a line and the group takes the width under them, as in the sort.
+    private func topBar(_ duel: SimilarDuel, _ round: SimilarDuel.Round) -> some View {
+        let close = Button { dismiss() } label: {
+            Image(systemName: "xmark")
                 .font(.body.weight(.semibold))
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(width: 44, height: 44)
         }
+        .accessibilityLabel("Fermer")
+        let finish = Button("Terminer") { showingRecap = true }
+            .font(.body.weight(.semibold))
+            .fixedSize()
+            .frame(minWidth: 44, minHeight: 44)
+        let heading = VStack(spacing: 2) {
+            Text(round.group.title).font(.headline).lineLimit(2).multilineTextAlignment(.center)
+            Text(duel.progressLabel())
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(Theme.muted)
+                .accessibilityLabel("Groupe " + duel.progressLabel())
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        // The bar does not scroll: past AX1 the group's name alone took a third of the screen.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                close
+                Spacer()
+                heading.fixedSize()
+                Spacer()
+                finish
+            }
+            VStack(spacing: 2) {
+                HStack {
+                    close
+                    Spacer()
+                    finish
+                }
+                heading.frame(maxWidth: .infinity).padding(.horizontal, 8)
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         .foregroundStyle(.white)
         .padding(.horizontal, 8)
     }
 
-    private func side(_ side: SimilarDuel.Side, _ round: SimilarDuel.Round,
-                      star: SimilarDuel.Suggestion?) -> some View {
-        let item = side == .a ? round.a : round.b
-        let letter = side == .a ? "A" : "B"
-        let why = library?.protected[item.path]
-        return VStack(spacing: 6) {
-            DuelPhoto(item: item, client: client, full: false, reachable: reachable)
-                .overlay(alignment: .topLeading) { badge(letter, starred: star?.side == side) }
-                .overlay(alignment: .bottomTrailing) {
-                    if why != nil {
-                        Image(systemName: "heart.fill")
-                            .foregroundStyle(.pink)
-                            .padding(6)
-                            .background(.black.opacity(0.5), in: Circle())
-                            .padding(6)
-                    }
+    /// The day as a memory, the question, the sentence of what differs, the advice, and for
+    /// videos what « same name, same size » cannot rule out.
+    private func header(_ duel: SimilarDuel, _ round: SimilarDuel.Round, _ a: Faceoff.Facts,
+                        _ b: Faceoff.Facts, _ star: SimilarDuel.Suggestion?) -> some View {
+        let warnings = videos
+            ? Copies.doubts(a: round.a, b: round.b, lengths: (a.length, b.length),
+                            besideStill: library?.besideStill ?? [])
+            : []
+        return VStack(alignment: .leading, spacing: 0) {
+            if duel.decisions.isEmpty, let preamble = duel.preamble() {
+                Text(preamble)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+                    .padding(.bottom, 6)
+            }
+            if let day = round.a.captureDate {
+                Text(HumanDate.story(day) + (Chapter.hours([day]).map { ", " + $0 } ?? ""))
+                    .font(.subheadline.weight(.semibold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(Theme.muted)
+            }
+            // The question the screen asks, so the buttons read as its answers. Bounded: at
+            // the largest sizes it would push the photos off the screen.
+            Text("Laquelle on garde ?")
+                .font(.system(.largeTitle, design: .rounded, weight: .black))
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 6)
+            Text(Faceoff.sentence(kind: round.group.kind, a: a, b: b))
+                .font(.callout)
+            if let advice = Faceoff.advice(star, a: a, b: b) {
+                Label {
+                    Text(advice)
+                } icon: {
+                    Image(systemName: star == nil ? "info.circle" : "star.fill")
+                        .foregroundStyle(star == nil ? AnyShapeStyle(Theme.muted)
+                                                     : AnyShapeStyle(Color.white))
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture { enlarged = side }
-            caption(item, protectedBecause: why)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(noun.capitalized + " \(letter), " + spoken(item)
-                            + (why.map { ", " + $0 + ", gardée d'office" } ?? "")
-                            + (star?.side == side ? ", suggérée" : ""))
-        .accessibilityAddTraits([.isImage, .isButton])
-        .accessibilityHint(videos ? "Touche pour la lire" : "Touche pour l'agrandir")
-        .accessibilityAction { enlarged = side }
-    }
-
-    private func badge(_ letter: String, starred: Bool) -> some View {
-        HStack(spacing: 3) {
-            Text(letter).font(.caption.weight(.heavy))
-            if starred { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow) }
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(.black.opacity(0.55), in: Capsule())
-        .padding(6)
-    }
-
-    /// The capture date to the second — two shots of a burst share their day — the weight,
-    /// and the folder, which is what tells twins apart. Never the modification date. A video
-    /// adds its length, and shows two levels of folder: two copies often differ only above.
-    private func caption(_ item: Item, protectedBecause why: String?) -> some View {
-        VStack(spacing: 2) {
-            Text(item.captureDate.map(Self.moment) ?? "Date inconnue")
-            if videos {
-                Text(item.size.formatted(.byteCount(style: .file)) + " · "
-                     + (lengths[item.id].map(Copies.clock) ?? "durée inconnue"))
-                    .monospacedDigit()
-            } else {
-                Text(item.size.formatted(.byteCount(style: .file)))
-            }
-            if let why { Text(why).lineLimit(1) }
-            if videos || why == nil {
-                Text(folderLabel(item))
-                    .lineLimit(videos ? 2 : 1)
-                    .truncationMode(.head)
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .font(.caption2)
-            .foregroundStyle(Theme.muted)
-    }
-
-    private static func moment(_ date: Date) -> String {
-        date.formatted(.dateTime.day().month(.abbreviated).year().hour().minute().second())
-    }
-
-    private func spoken(_ item: Item) -> String {
-        [item.name, item.captureDate.map(Self.moment), item.size.formatted(.byteCount(style: .file)),
-         lengths[item.id].map { "durée " + Copies.clock($0) }, videos ? folderLabel(item) : nil]
-            .compactMap { $0 }.joined(separator: ", ")
-    }
-
-    private var noun: String { videos ? "vidéo" : "photo" }
-
-    private func folderLabel(_ item: Item) -> String {
-        let folder = SimilarGroups.folder(of: item) as NSString
-        guard videos else { return folder.lastPathComponent }
-        let parent = (folder.deletingLastPathComponent as NSString).lastPathComponent
-        return parent.isEmpty || parent == "/" ? folder.lastPathComponent
-            : parent + "/" + folder.lastPathComponent
-    }
-
-    /// What « same name, same size » cannot rule out, said where the choice is made.
-    private func doubts(_ round: SimilarDuel.Round, star: SimilarDuel.Suggestion?) -> some View {
-        let warnings = Copies.doubts(a: round.a, b: round.b,
-                                     lengths: (lengths[round.a.id], lengths[round.b.id]),
-                                     besideStill: library?.besideStill ?? [])
-        return VStack(spacing: 2) {
-            if star == nil {
-                Label(Copies.undecided(a: round.a, b: round.b), systemImage: "info.circle")
+                .font(.callout.weight(.semibold))
+                .padding(.top, 6)
             }
             ForEach(warnings, id: \.self) { line in
                 Label(line, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+                    .padding(.top, 4)
             }
         }
-        .font(.caption)
-        .foregroundStyle(Theme.muted)
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 16)
+        .foregroundStyle(.white)
+        // At AX3 the sentence alone filled a screen before the first photo: AX2 still reads
+        // large, and leaves the photos in reach.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
         .padding(.top, 4)
+        .padding(.bottom, 12)
+    }
+
+    /// Side by side, or the one touched filling the space with its twin a tap away.
+    @ViewBuilder
+    private func pair(_ duel: SimilarDuel, _ round: SimilarDuel.Round, _ a: Faceoff.Facts,
+                      _ b: Faceoff.Facts, _ star: SimilarDuel.Suggestion?) -> some View {
+        if let side = enlarged {
+            enlargedView(round, side: side)
+        } else {
+            HStack(alignment: .center, spacing: 14) {
+                print(.a, a, against: b, duel: duel, star: star)
+                print(.b, b, against: a, duel: duel, star: star)
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    /// One print, heard as one element: what it is, where, when, the star; touching it
+    /// enlarges it, and keeping it is an action of its own.
+    private func print(_ side: SimilarDuel.Side, _ mine: Faceoff.Facts, against other: Faceoff.Facts,
+                       duel: SimilarDuel, star: SimilarDuel.Suggestion?) -> some View {
+        let choice: SimilarDuel.Choice = side == .a ? .keepA : .keepB
+        let suggested = star?.side == side
+        return DuelPhoto(item: mine.item, client: client, full: false, reachable: reachable)
+            .overlay(alignment: .topLeading) {
+                if suggested {
+                    // Fixed, like the circle around it: the advice says it in words at any size.
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color("OnAccent"))
+                        .frame(width: 30, height: 30)
+                        .background(Color.accentColor, in: Circle())
+                        .offset(x: -6, y: -6)
+                }
+            }
+            .rotationEffect(.degrees(reduceMotion ? 0 : side == .a ? -1.5 : 1.5))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture { enlarged = side }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Faceoff.spoken(side, mine, against: other, suggested: suggested))
+            .accessibilityAddTraits([.isImage, .isButton])
+            .accessibilityHint(videos ? "Touche pour la lire" : "Touche pour l'agrandir")
+            .accessibilityAction { enlarged = side }
+            .accessibilityActions {
+                if duel.allows(choice) {
+                    Button("Garder celle-ci") { decide(choice) }
+                }
+            }
+    }
+
+    /// Under each print, what tells it apart; already in the print's own element for VoiceOver.
+    private func captions(_ a: Faceoff.Facts, _ b: Faceoff.Facts) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            if let side = enlarged {
+                caption(side == .a ? a : b, against: side == .a ? b : a)
+            } else {
+                caption(a, against: b)
+                caption(b, against: a)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        // Half a screen wide each: past AX1 a folder's name broke inside its word.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .accessibilityHidden(true)
+    }
+
+    private func caption(_ mine: Faceoff.Facts, against other: Faceoff.Facts) -> some View {
+        let words = Faceoff.caption(of: mine, against: other)
+        return VStack(spacing: 2) {
+            Text(words.lead)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .truncationMode(.middle)
+            Text(words.detail)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(Theme.muted)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
     }
 
     private func enlargedView(_ round: SimilarDuel.Round, side: SimilarDuel.Side) -> some View {
         VStack(spacing: 6) {
             HStack {
-                Picker(noun.capitalized, selection: Binding(get: { side }, set: { enlarged = $0 })) {
-                    Text("A").tag(SimilarDuel.Side.a)
-                    Text("B").tag(SimilarDuel.Side.b)
+                Picker(videos ? "Vidéo" : "Photo",
+                       selection: Binding(get: { side }, set: { enlarged = $0 })) {
+                    Text("Gauche").tag(SimilarDuel.Side.a)
+                    Text("Droite").tag(SimilarDuel.Side.b)
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 160)
+                .frame(maxWidth: 220)
                 Spacer()
                 Button { enlarged = nil } label: {
                     Image(systemName: "arrow.down.right.and.arrow.up.left")
@@ -493,48 +592,97 @@ struct DuelView: View {
                     DuelPhoto(item: item, client: client, full: true, reachable: reachable)
                 }
             }
-                .id(item.id)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            caption(item, protectedBecause: library?.protected[item.path])
+            .id(item.id)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    /// The choices under the photos they keep, « both » between them, and the undo under the
-    /// resting thumb as in the sort.
-    private func bottomBar(_ duel: SimilarDuel) -> some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                choice("Garder A", glyph: "a.circle", .keepA, duel)
-                choice("Les deux", glyph: "checkmark.circle", .keepBoth, duel)
-                    .accessibilityLabel("Garder les deux")
-                choice("Garder B", glyph: "b.circle", .keepB, duel)
-            }
-            Button { undo() } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.title3)
-                    .frame(width: 48, height: 48)
-                    .background(.white.opacity(0.12), in: Circle())
-            }
-            .accessibilityLabel("Annuler la dernière décision")
-            .disabled(duel.decisions.isEmpty)
+    /// « Garder celle-ci » under each print — in the accent for the one Keo would keep, or
+    /// for both when it has no opinion — then « Garder les deux » and the undo. At the
+    /// largest sizes, one answer per line, each saying its side.
+    private func choices(_ duel: SimilarDuel, _ star: SimilarDuel.Suggestion?) -> some View {
+        let accented: (SimilarDuel.Side) -> Bool = { star == nil || star?.side == $0 }
+        let both = Button { decide(.keepBoth) } label: {
+            Text("Garder les deux")
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(.white.opacity(CardDeck.capsule), in: Capsule())
         }
+        let back = Button { undo() } label: {
+            Image(systemName: "arrow.uturn.backward")
+                .font(.title3.weight(.semibold))
+                .frame(width: 50, height: 50)
+                .background(.white.opacity(CardDeck.capsule), in: Circle())
+        }
+        .accessibilityLabel("Annuler la dernière décision")
+        .disabled(duel.decisions.isEmpty)
+        return VStack(spacing: 10) {
+            if typeSize.isAccessibilitySize || enlarged != nil {
+                keep(.a, duel, accent: accented(.a), title: "Garder celle de gauche")
+                keep(.b, duel, accent: accented(.b), title: "Garder celle de droite")
+            } else {
+                HStack(spacing: 14) {
+                    keep(.a, duel, accent: accented(.a), title: "Garder celle-ci")
+                    keep(.b, duel, accent: accented(.b), title: "Garder celle-ci")
+                }
+            }
+            HStack(spacing: 10) {
+                both
+                back
+            }
+        }
+        .font(.body.weight(.semibold))
         .foregroundStyle(.white)
+        .buttonStyle(.plain)
         .disabled(busy)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
-    private func choice(_ title: String, glyph: String, _ choice: SimilarDuel.Choice,
-                        _ duel: SimilarDuel) -> some View {
-        Button { decide(choice) } label: {
-            Label(title, systemImage: glyph)
-                .labelStyle(.verticalGlyph)
-                .frame(maxWidth: .infinity)
-                .background(.white.opacity(choice == .keepBoth ? 0.08 : 0.14),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    /// A choice that would send a protected photo to the pile is not offered: its place
+    /// stays empty, and the advice above says why.
+    @ViewBuilder
+    private func keep(_ side: SimilarDuel.Side, _ duel: SimilarDuel, accent: Bool,
+                      title: String) -> some View {
+        let choice: SimilarDuel.Choice = side == .a ? .keepA : .keepB
+        if duel.allows(choice) {
+            Button { decide(choice) } label: {
+                Text(title)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(accent ? Color("OnAccent") : .white)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(accent ? AnyShapeStyle(Color.accentColor)
+                                       : AnyShapeStyle(.white.opacity(CardDeck.capsule)),
+                                in: Capsule())
+            }
+            .accessibilityLabel("Garder " + Faceoff.side(side) + ", mettre "
+                                + Faceoff.side(side == .a ? .b : .a) + " de côté")
+        } else {
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .accessibilityHidden(true)
         }
-        .disabled(!duel.allows(choice))
-        .accessibilityLabel(title)
+    }
+
+    private func capsule(_ title: String, accent: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(accent ? Color("OnAccent") : .white)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(accent ? AnyShapeStyle(Color.accentColor)
+                                   : AnyShapeStyle(.white.opacity(CardDeck.capsule)),
+                            in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func facts(_ item: Item) -> Faceoff.Facts {
+        Faceoff.Facts(item, pixels: measured[item.id]?.pixels, length: measured[item.id]?.length,
+                      protected: library?.protected[item.path])
     }
 
     private func suggestion(_ round: SimilarDuel.Round) -> SimilarDuel.Suggestion? {
@@ -608,16 +756,38 @@ struct DuelView: View {
         pileTotals = (try? await IndexStore.shared.discardTotals()) ?? (0, 0)
     }
 
-    /// Read from the `moov` by range, never the whole file; at home only, like playback.
-    private func readLengths(_ round: SimilarDuel.Round) async {
-        guard videos, reachable else { return }
-        for item in [round.a, round.b] where lengths[item.id] == nil {
-            guard let source = try? await client.videoSource(item.path) else { continue }
-            let authenticated = AuthenticatedAsset(source: source)
-            if let time = try? await authenticated.asset.load(.duration), time.isNumeric {
-                lengths[item.id] = time.seconds
+    private func readLight() async {
+        guard let item = duel?.current?.a,
+              let read = await PhotoLight.read(item, client: client), !Task.isCancelled else { return }
+        light = read
+    }
+
+    /// At home only: a photo's pixel size from the head of its file, the way the info panel
+    /// reads it; a video's length and size from its `moov`, by range, never the whole file.
+    private func measure(_ round: SimilarDuel.Round) async {
+        guard reachable else { return }
+        for item in [round.a, round.b] where measured[item.id] == nil {
+            if item.kind == .video {
+                guard let source = try? await client.videoSource(item.path) else { continue }
+                let authenticated = AuthenticatedAsset(source: source)
+                var found = Measured()
+                if let time = try? await authenticated.asset.load(.duration), time.isNumeric {
+                    found.length = time.seconds
+                }
+                if let track = try? await authenticated.asset.loadTracks(withMediaType: .video).first,
+                   let (size, turn) = try? await track.load(.naturalSize, .preferredTransform) {
+                    let shown = size.applying(turn)
+                    found.pixels = Faceoff.Pixels(width: Int(abs(shown.width)),
+                                                  height: Int(abs(shown.height)))
+                }
+                withExtendedLifetime(authenticated) {}
+                measured[item.id] = found
+            } else {
+                guard let head = try? await client.bytes(item.path, prefix: PhotoDetails.prefixBytes),
+                      let details = PhotoDetails.read(prefix: head),
+                      let width = details.pixelWidth, let height = details.pixelHeight else { continue }
+                measured[item.id] = Measured(pixels: Faceoff.Pixels(width: width, height: height))
             }
-            withExtendedLifetime(authenticated) {}
         }
     }
 
@@ -636,17 +806,18 @@ struct DuelView: View {
             do {
                 let written = try await SimilarDuel.write(writes, store: .shared)
                 if self.duel?.current == round {
-                    var quiet = Transaction()
-                    quiet.disablesAnimations = true
-                    withTransaction(quiet) {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
                         self.duel?.decide(choice, pileAdded: written.pileAdded,
                                           keptAdded: written.keptAdded)
                         enlarged = nil
                     }
                     decisionsMade += 1
+                    if self.duel?.isFinished == true { finishes += 1 }
                     if !written.pileAdded.isEmpty { touchedPile = true }
                     prefetch()
                 }
+                // The recap offers back only what is in the pile: it must know what just went in.
+                await readPile()
             } catch {
                 trace("duel write FAILED \(error)")
                 failure = "Le choix n'a pas pu être enregistré."
@@ -693,8 +864,9 @@ struct DuelView: View {
     }
 }
 
-/// One photo of the duel: the grid thumbnail at once; enlarged, the original once the box
-/// sends it — at home only — with the viewer's zoom, to compare the details.
+/// One photo of the duel: the grid thumbnail at once, as a print with its white margin;
+/// enlarged, the original once the box sends it — at home only — with the viewer's zoom, to
+/// compare the details.
 private struct DuelPhoto: View {
     let item: Item
     let client: FreeboxClient
@@ -714,19 +886,24 @@ private struct DuelPhoto: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                         .overlay {
                             if item.kind == .video {
                                 Image(systemName: "play.fill")
                                     .font(.title2)
                                     .foregroundStyle(.white)
                                     .padding(14)
-                                    .background(.black.opacity(0.5), in: Circle())
+                                    .background(.black.opacity(Theme.Scrim.chip), in: Circle())
                             }
                         }
+                        .modifier(Print())
                 }
-            } else {
+            } else if full {
                 ProgressView().tint(.white)
+            } else {
+                Color(white: 0.16)
+                    .aspectRatio(3 / 4, contentMode: .fit)
+                    .modifier(Print())
             }
         }
         .task(id: item.path + (full ? "|full" : "")) {

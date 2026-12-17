@@ -117,9 +117,11 @@ enum Copies {
         if let x = lengths.0, let y = lengths.1, abs(x - y) > lengthTolerance {
             lines.append("Durées différentes : ce ne sont pas les mêmes vidéos.")
         }
-        let beside = [("A", a), ("B", b)].filter { besideStill.contains($0.1.path) }.map(\.0)
+        let beside = [("celle de gauche", a), ("celle de droite", b)]
+            .filter { besideStill.contains($0.1.path) }.map(\.0)
         if !beside.isEmpty {
-            lines.append("Une photo du même nom est à côté de " + beside.joined(separator: " et de ")
+            lines.append("Une photo du même nom est à côté de "
+                         + (beside.count == 2 ? "chacune" : beside[0])
                          + " : c'est peut-être la vidéo d'une Live Photo.")
         }
         return lines

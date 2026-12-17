@@ -86,7 +86,7 @@ func checkDoubles() async throws {
     let lines = Copies.doubts(a: put, b: later, lengths: (60, 75), besideStill: [put.path])
     assert(lines == ["Dates de prise de vue différentes : ce ne sont peut-être pas les mêmes vidéos.",
                      "Durées différentes : ce ne sont pas les mêmes vidéos.",
-                     "Une photo du même nom est à côté de A : c'est peut-être la vidéo d'une Live Photo."],
+                     "Une photo du même nom est à côté de celle de gauche : c'est peut-être la vidéo d'une Live Photo."],
            "le doute se dit à l'écran — \(lines)")
     assert(Copies.clock(67) == "1:07" && Copies.clock(3_723) == "1:02:03" && Copies.clock(.nan) == "–",
            "la durée sous la vignette")
