@@ -49,6 +49,10 @@ struct TriageView: View {
     @State private var grips = 0
     @State private var edges = 0
     @State private var drops = 0
+    /// Every ten photos decided, a notch in place of the drop; `best` is the furthest the run
+    /// has gone, so a ten reached again after an undo stays quiet.
+    @State private var notches = 0
+    @State private var best = 0
     @State private var touchedPile = false
     @State private var pileKeys: Set<DiscardKey> = []
     @State private var pileTotals: (count: Int, bytes: Int64) = (0, 0)
@@ -86,6 +90,7 @@ struct TriageView: View {
                          trigger: edges)
         .sensoryFeedback(.impact(flexibility: .solid, intensity: CardDeck.Feel.drop.intensity),
                          trigger: drops)
+        .sensoryFeedback(.success, trigger: notches)
         .task { await start() }
         .task(id: series?.current?.id) { await readLight() }
         .onChange(of: undoer.revision) { _, _ in Task { await readPile() } }
@@ -132,8 +137,20 @@ struct TriageView: View {
                     .padding(.bottom, 10)
                     .accessibilityAddTraits(.isHeader)
                 deck(series, top: item)
+                    // The prints beneath reach lower than the top one: their room is kept, so
+                    // the run's line under the deck never lands on a white margin.
+                    .padding(.bottom, CardDeck.pose(depth: CardDeck.visible - 1, order: 0).y)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { deckWidth = $0 }
+                if let run = CardDeck.run(series.decisions.count) {
+                    Text(run)
+                        .font(.system(.title3, design: .rounded, weight: .black))
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        .foregroundStyle(.white)
+                        .contentTransition(reduceMotion ? .opacity
+                                           : .numericText(value: Double(series.decisions.count)))
+                        .transition(.opacity)
+                }
                 caption(item)
             }
             bottomBar(series)
@@ -325,7 +342,7 @@ struct TriageView: View {
 
     private func recap(_ series: TriageSeries) -> some View {
         TriageRecap(client: client, finished: series.isFinished, line: series.recap(),
-                    preamble: series.preamble(), discarded: series.discarded,
+                    preamble: series.preamble(), kept: series.kept, discarded: series.discarded,
                     canUndo: !series.decisions.isEmpty, busy: busy, reachable: reachable,
                     pileKeys: pileKeys, pileTotals: pileTotals,
                     undo: undo, resume: { showingRecap = false }, rescue: rescue,
@@ -407,7 +424,13 @@ struct TriageView: View {
                         drag = .zero
                         enlarged = false
                     }
-                    drops += 1
+                    let decided = series?.decisions.count ?? 0
+                    if CardDeck.notches(decided, best: best) {
+                        notches += 1
+                    } else {
+                        drops += 1
+                    }
+                    best = max(best, decided)
                     if choice == .discard { touchedPile = true }
                     prefetch()
                 }
@@ -477,6 +500,8 @@ struct TriageRecap: View {
     /// « 38 gardées, 14 à supprimer, 410 Mo ».
     let line: String
     let preamble: String?
+    /// Kept in this session, in order: a finished series opens them in a fan.
+    var kept: [Item] = []
     /// Set aside in this session, in order.
     let discarded: [Item]
     let canUndo: Bool
@@ -508,6 +533,9 @@ struct TriageRecap: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if finished && !kept.isEmpty {
+                        KeptFan(items: CardDeck.fanned(kept), total: kept.count, client: client)
+                    }
                     Text(finished ? "Série terminée" : "Tri en pause")
                         .font(.title2.bold())
                     Text(line).font(.headline)
@@ -684,6 +712,75 @@ private struct TriageCard: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .background(ground, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// The end of a finished series: the prints kept, opening like a hand of cards. Where each
+/// one lies is `CardDeck.spread`'s; under Reduce Motion the fan is laid out open, flat, and
+/// nothing travels.
+private struct KeptFan: View {
+    let items: [Item]
+    let total: Int
+    let client: FreeboxClient
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var scaledCard: CGFloat = 92
+    @State private var open = false
+    @State private var width: CGFloat = 360
+
+    /// Bigger with the text, but not past the point where seven no longer make a hand, nor
+    /// where the recap's words lose their room at AX3.
+    private var card: CGFloat { min(scaledCard, 108) }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                let place = CardDeck.spread(index, of: items.count, width: width,
+                                            card: CGSize(width: card + 14, height: card * 4 / 3 + 14),
+                                            open: open, reduceMotion: reduceMotion)
+                FanPrint(item: item, client: client, width: card)
+                    .rotationEffect(.degrees(place.degrees))
+                    .offset(x: place.x, y: place.y)
+                    .zIndex(Double(index))
+            }
+        }
+        .padding(.top, 16)
+        // The turned prints and the fall of the outer ones, below the print's own height.
+        .frame(maxWidth: .infinity, minHeight: card * 4 / 3 + 14 + card * 0.8, alignment: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onAppear {
+            guard !reduceMotion else {
+                open = true
+                return
+            }
+            withAnimation(.spring(duration: 0.7, bounce: 0.15).delay(0.25)) { open = true }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("En éventail, " + Plural.count(total, "photo gardée", "photos gardées"))
+        .accessibilityAddTraits(.isImage)
+    }
+}
+
+private struct FanPrint: View {
+    let item: Item
+    let client: FreeboxClient
+    let width: CGFloat
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        Color(white: 0.16)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                }
+            }
+            .frame(width: width, height: width * 4 / 3)
+            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+            .modifier(Print())
+            .task(id: item.path) {
+                image = await ThumbnailPipeline.shared.thumbnail(for: item, client: client)
+            }
     }
 }
 

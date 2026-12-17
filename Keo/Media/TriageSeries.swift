@@ -133,6 +133,9 @@ struct TriageSeries {
 
     var keptCount: Int { decisions.filter { $0.choice == .keep }.count }
 
+    /// The photos kept in this series, in the order they were.
+    var kept: [Item] { decisions.filter { $0.choice == .keep }.map(\.item) }
+
     /// The photos set aside in this series, in the order they were.
     var discarded: [Item] { decisions.filter { $0.choice == .discard }.map(\.item) }
 

@@ -93,6 +93,70 @@ func checkCardDeck() {
     assert(CardDeck.pose(depth: 2, order: 9).degrees.sign == CardDeck.pose(depth: 1, order: 9).degrees.sign,
            "un tirage garde son sens en remontant le paquet")
 
+    // --- the run and its notch -------------------------------------------------------------
+    assert(CardDeck.run(0) == nil && CardDeck.run(CardDeck.runShown - 1) == nil,
+           "les premières photos ne fêtent rien")
+    assert(CardDeck.run(8) == "8 d'affilée", "« 8 d'affilée », comme sur la maquette")
+    assert(CardDeck.run(1_200) == "\(1_200.formatted()) d'affilée",
+           "le compte passe par formatted(), espace des milliers compris")
+    let notched = (1...30).filter { CardDeck.notches($0, best: $0 - 1) }
+    assert(notched == [10, 20, 30], "un cran tous les dix — \(notched)")
+    assert(!CardDeck.notches(10, best: 10), "dixième photo annulée puis redécidée : pas de second cran")
+    assert(!CardDeck.notches(0, best: 0), "zéro n'est pas une dizaine")
+
+    // --- the kept, in a fan -----------------------------------------------------------------
+    let photos = Array(0..<40)
+    assert(CardDeck.fanned(Array(0..<4)) == [0, 1, 2, 3], "peu de gardées : toutes dans l'éventail")
+    let hand = CardDeck.fanned(photos)
+    assert(hand.count == CardDeck.fanSize && hand.first == 0 && hand.last == 39,
+           "beaucoup de gardées : sept, de la première à la dernière — \(hand)")
+    assert(zip(hand, hand.dropFirst()).allSatisfy { $0 < $1 }, "dans l'ordre de la série — \(hand)")
+    assert(CardDeck.fanned([Int]()).isEmpty, "rien gardé : pas d'éventail")
+    let card = CGSize(width: 106, height: 137), room: CGFloat = 370
+    let opened = (0..<7).map { CardDeck.spread($0, of: 7, width: room, card: card, open: true,
+                                                  reduceMotion: false) }
+    assert(zip(opened, opened.dropFirst()).allSatisfy { $0.x < $1.x && $0.degrees < $1.degrees },
+           "ouvert, l'éventail va de gauche à droite et tourne avec")
+    for place in opened {
+        let turn = abs(place.degrees) * .pi / 180
+        let half = (Double(card.width) * cos(turn) + Double(card.height) * sin(turn)) / 2
+        assert(abs(Double(place.x)) + half <= Double(room) / 2 + 0.001,
+               "même tourné, aucun tirage ne sort de la largeur donnée — \(place)")
+    }
+    assert(abs(opened[0].degrees + opened[6].degrees) < 0.001 && opened[3] == CardDeck.Spread(x: 0, y: 0, degrees: 0),
+           "symétrique, le tirage du milieu droit et en haut")
+    assert(opened.allSatisfy { abs($0.degrees) <= CardDeck.fanAngle / 2 + 0.001 },
+           "jamais plus ouvert que \(Int(CardDeck.fanAngle))°")
+    assert(opened[0].y > 0 && opened[6].y > 0, "les bords descendent : une main de cartes")
+    let closed = (0..<7).map { CardDeck.spread($0, of: 7, width: room, card: card, open: false,
+                                                  reduceMotion: false) }
+    assert(closed.allSatisfy { $0.x == 0 && $0.y == 0 && abs($0.degrees) <= 2 },
+           "fermé, les tirages sont empilés, à peine tournés")
+    for open in [false, true] {
+        let flat = (0..<7).map { CardDeck.spread($0, of: 7, width: room, card: card, open: open,
+                                                    reduceMotion: true) }
+        assert(flat.allSatisfy { $0.degrees == 0 && $0.y == 0 },
+               "Réduire les animations : les tirages ne penchent pas")
+        assert(flat.first!.x == -(room - card.width) / 2 && flat.last!.x == (room - card.width) / 2,
+               "Réduire les animations : l'éventail est déjà ouvert, à plat, rien ne vole")
+    }
+    assert(CardDeck.spread(0, of: 1, width: room, card: card, open: true, reduceMotion: false)
+           == CardDeck.Spread(x: 0, y: 0, degrees: 0), "une seule gardée : un tirage droit")
+
+    // --- the series remembers what it kept ----------------------------------------------------
+    func still(_ name: String) -> Item {
+        Item(path: "/Photos/\(name)", name: name, isDirectory: false, size: 1, modified: nil,
+             mimeType: nil)
+    }
+    var series = TriageSeries.make(title: "Test", candidates: ["a.jpg", "b.jpg", "c.jpg"].map(still),
+                                   favourites: [], kept: [], pile: [])
+    series.decide(.keep)
+    series.decide(.discard)
+    series.decide(.keep)
+    assert(series.kept.map(\.name) == ["a.jpg", "c.jpg"], "l'éventail montre les gardées, dans l'ordre")
+    series.undo()
+    assert(series.kept.map(\.name) == ["a.jpg"], "une décision annulée sort de l'éventail")
+
     // --- the words over Lumière --------------------------------------------------------------
     // The sort is dark in every appearance, on the viewer's light. Its words are white or Muted,
     // which Lumière already holds; the new ground is the white of the capsules and of the undo's
