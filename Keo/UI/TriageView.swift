@@ -190,30 +190,55 @@ struct TriageView: View {
         .transition(.opacity)
     }
 
+    /// Close, the series and « Terminer » on one line while every word fits whole. Otherwise
+    /// the two buttons share a line and the series takes the whole width under them: squeezed
+    /// between the buttons at AX3 it came out « Toute… », and the button « Termi-ner ».
     private func topBar(_ series: TriageSeries) -> some View {
-        HStack {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Fermer")
-            Spacer()
-            VStack(spacing: 2) {
-                // Two lines rather than one: at AX3 « Toutes les photos » came out as
-                // « Toutes le… » between the close button and « Terminer ».
-                Text(series.title).font(.headline).lineLimit(2).multilineTextAlignment(.center)
-                Text(series.progressLabel())
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(Theme.muted)
-            }
-            Spacer()
-            Button("Terminer") { showingRecap = true }
+        let close = Button { dismiss() } label: {
+            Image(systemName: "xmark")
                 .font(.body.weight(.semibold))
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(width: 44, height: 44)
         }
+        .accessibilityLabel("Fermer")
+        let finish = Button("Terminer") { showingRecap = true }
+            .font(.body.weight(.semibold))
+            .fixedSize()
+            .frame(minWidth: 44, minHeight: 44)
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                close
+                Spacer()
+                heading(series).fixedSize()
+                Spacer()
+                finish
+            }
+            VStack(spacing: 2) {
+                HStack {
+                    close
+                    Spacer()
+                    finish
+                }
+                heading(series)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 8)
+            }
+        }
+        // Past AX3 the bar would only take the photo's room: AX3 is the size it must hold.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         .foregroundStyle(.white)
         .padding(.horizontal, 8)
+    }
+
+    /// The series and where the sort stands in it, heard as one heading.
+    private func heading(_ series: TriageSeries) -> some View {
+        VStack(spacing: 2) {
+            Text(series.title).font(.headline).lineLimit(3).multilineTextAlignment(.center)
+            Text(series.progressLabel())
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(Theme.muted)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     /// The capture date only — the modification date on a NAS is the copy date — told as a
