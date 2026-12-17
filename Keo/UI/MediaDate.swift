@@ -28,4 +28,19 @@ struct MediaDate: Equatable, Sendable {
         let formatted = date.formatted(date: .abbreviated, time: .shortened)
         return source == .capture ? formatted : "Modifié le \(formatted)"
     }
+
+    /// « il y a huit ans », « l'année dernière »: places the photo at a glance, beside the exact
+    /// date, in the words « Ce jour-là » uses (`HumanDate.yearsAgo`), so the two screens never
+    /// say the same span two ways.
+    ///
+    /// Only from a capture date. « il y a deux ans » under a copy date would date the copy and
+    /// read as the shooting, which is the very lie "Modifié le" exists to prevent. Nothing for
+    /// this year's photos, whose date already reads as recent, nor for a date ahead of the clock.
+    func ago(now: Date = Date(), calendar: Calendar = .current,
+             locale: Locale = .current) -> String? {
+        guard source == .capture, HumanDate.yearsBetween(date, now, calendar: calendar) > 0 else {
+            return nil
+        }
+        return HumanDate.yearsAgo(from: date, to: now, calendar: calendar).lowercased(with: locale)
+    }
 }

@@ -304,7 +304,7 @@ struct ViewerView: View {
                     // A white at 0.85 rather than Muted: the grey is opaque, and to read at 5:1
                     // over a white sky it would need a glass that is all but black.
                     if let caption {
-                        Text(caption.text)
+                        dateLine(caption)
                             .font(.caption2)
                             .foregroundStyle(.white.opacity(PhotoLight.caption))
                     }
@@ -312,7 +312,12 @@ struct ViewerView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .background { TintedGlass(shape: Capsule(), tint: palette.top, opacity: glass(palette.top)) }
+                // A capsule at one line of each, a rounded rectangle once the text sizes stack
+                // the date on several lines: a capsule that tall is an oval, and bites the words.
+                .background {
+                    TintedGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
+                                tint: palette.top, opacity: glass(palette.top))
+                }
             }
 
             Spacer(minLength: 0)
@@ -324,6 +329,24 @@ struct ViewerView: View {
                 .disabled(current == nil)
         }
         .padding(.horizontal, 16)
+    }
+
+    /// « 11 mai 2024 à 12:40 · il y a 2 ans » on one line while it fits; at the large text
+    /// sizes the elapsed time goes under the date rather than breaking it in the middle.
+    @ViewBuilder
+    private func dateLine(_ caption: MediaDate) -> some View {
+        if let ago = caption.ago() {
+            ViewThatFits(in: .horizontal) {
+                Text("\(caption.text) · \(ago)").lineLimit(1)
+                VStack(spacing: 1) {
+                    Text(caption.text)
+                    Text(ago)
+                }
+                .multilineTextAlignment(.center)
+            }
+        } else {
+            Text(caption.text)
+        }
     }
 
     /// Bottom: everything you actually do, within thumb reach.
