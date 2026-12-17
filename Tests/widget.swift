@@ -15,7 +15,8 @@ func checkWidget() async throws {
                   .init(path: "/NAS/Photos/Brut", name: "Brut", images: ["cc"],
                         mediaCount: nil, span: nil)],
         onThisDay: .init(images: ["d1", "d2"], years: [2016, 2009],
-                         label: "25 octobre", total: 23),
+                         label: "25 octobre", total: 23,
+                         notes: ["Noël · 10 photos", "3 photos"]),
         coverage: .init(knownFolders: 4_799, indexedFolders: 3_812, unreadFiles: 12_400,
                         datelessFiles: 312, fileCount: 48_212)
     )
@@ -34,12 +35,58 @@ func checkWidget() async throws {
     assert(decoded.onThisDay?.years == [2016, 2009],
            "les années accompagnent les images, dans le même ordre")
     assert(decoded.onThisDay?.total == 23 && decoded.onThisDay?.label == "25 octobre")
+    assert(decoded.onThisDay?.notes == ["Noël · 10 photos", "3 photos"],
+           "la phrase de chaque année traverse le manifeste, dans l'ordre des images")
 
     assert(decoded.coverage.unreadFiles == 12_400 && decoded.coverage.datelessFiles == 312,
            "les deux moitiés de « sans date » traversent le manifeste séparément")
 
     // Une version antérieure doit être refusée, pas décodée de travers.
-    assert(WidgetManifest.currentVersion == 3, "la version suit la forme du manifeste")
+    assert(WidgetManifest.currentVersion == 4, "la version suit la forme du manifeste")
+
+    // MARK: Le panneau de « Ce jour-là » : l'année, l'écart, la phrase
+
+    var paris = Calendar(identifier: .gregorian)
+    paris.timeZone = TimeZone(identifier: "Europe/Paris")!
+    let today = paris.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 9))!
+    assert(WidgetManifest.ago(2023, now: today, calendar: paris) == "Il y a trois ans, jour pour jour",
+           "en lettres, comme l'app — \(WidgetManifest.ago(2023, now: today, calendar: paris))")
+    assert(WidgetManifest.ago(2025, now: today, calendar: paris) == "L'année dernière, jour pour jour",
+           "l'an dernier se dit en mots")
+    assert(WidgetManifest.ago(2009, now: today, calendar: paris) == "Il y a 17 ans, jour pour jour",
+           "au-delà de douze, des chiffres")
+    assert(WidgetManifest.ago(2023, now: today, toTheDay: false, calendar: paris) == "Il y a trois ans",
+           "la forme courte, pour le petit widget en grande taille de texte")
+    assert(WidgetManifest.note(folder: "Noël", photos: 10, videos: 1) == "Noël · 10 photos et 1 vidéo",
+           "le dossier sans préfixe, puis ce que l'année contient")
+    assert(WidgetManifest.note(folder: nil, photos: 3, videos: 0) == "3 photos",
+           "sans dossier qui raconte, le compte seul")
+    assert(WidgetManifest.note(folder: "Noël", photos: nil, videos: nil) == "Noël",
+           "un compte que l'app ne connaît pas en entier est omis, jamais deviné")
+    assert(WidgetManifest.note(folder: nil, photos: nil, videos: nil).isEmpty, "rien de vrai à dire : rien")
+    var moment = DateComponents(year: 2023, month: 12, day: 16, hour: 17)
+    let noel = paris.date(from: moment)!
+    moment.year = 2019
+    let older = paris.date(from: moment)!
+    func shot(_ path: String, _ date: Date) -> Item {
+        Item(path: path, name: String(path.split(separator: "/").last!), isDirectory: false,
+             size: 1, modified: nil, mimeType: nil, captureDate: date)
+    }
+    let found = (0..<10).map { shot("/NAS/Photos/2023/12 Noël/IMG_\($0).jpg", noel) }
+        + [shot("/NAS/Photos/2023/Vrac/IMG_99.mov", noel)]
+        + (0..<3).map { shot("/NAS/Photos/Vrac/old_\($0).jpg", older) }
+    let notes = MemoryNotes.byYear(found, full: true, calendar: paris)
+    assert(notes[2023] == "Noël · 10 photos et 1 vidéo",
+           "le dossier qui tient l'année, sans son préfixe, et le compte — \(notes[2023] ?? "rien")")
+    assert(notes[2019] == "3 photos", "« Vrac » ne raconte rien : le compte seul — \(notes[2019] ?? "rien")")
+    let cut = MemoryNotes.byYear(found, full: false, calendar: paris)
+    assert(cut[2019] == "" && cut[2023] == "Noël · 10 photos et 1 vidéo",
+           "liste pleine : l'année la plus ancienne a pu être coupée, son compte est omis")
+    for (ground, ink, name) in [(WidgetManifest.Panel.ground.light, WidgetManifest.Panel.muted.light, "clair"),
+                                (WidgetManifest.Panel.ground.dark, WidgetManifest.Panel.muted.dark, "sombre")] {
+        let ratio = Contrast.ratio(Contrast.colour(hex: ground)!, Contrast.colour(hex: ink)!)
+        assert(ratio >= PhotoLight.text, "la phrase du widget tient 5:1 en \(name) — \(ratio)")
+    }
 
     // MARK: La couverture, et la seule chose qu'elle n'a pas le droit de dire
 

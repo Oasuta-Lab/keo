@@ -102,17 +102,6 @@ enum WidgetStore {
     static let steps = 4
     static let stride: TimeInterval = 21_600
 
-    /// « il y a 7 ans », derived from the year rather than stored with it: the manifest is
-    /// rewritten hourly but a widget archived on 31 December would otherwise still say in
-    /// January what it said the year before.
-    static func ago(_ year: Int, now: Date) -> String {
-        switch Calendar.current.component(.year, from: now) - year {
-        case ..<1: return "cette année"
-        case 1: return "il y a 1 an"
-        case let years: return "il y a \(years) ans"
-        }
-    }
-
     static func manifest() -> WidgetManifest? {
         guard let directory = WidgetManifest.directory,
               let data = try? Data(contentsOf: directory

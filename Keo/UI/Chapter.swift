@@ -113,16 +113,9 @@ enum Chapter {
     }
 
     /// The folder that holds at least half of the photos, by its spoken name, when that name
-    /// is about something (`MorningPlan.telling`). Folders are compared by path: two
-    /// « Noël » in two years are two folders.
+    /// is about something. Shared with the widget's renderer, which says the same folder.
     static func folder(of items: [Item]) -> String? {
-        guard !items.isEmpty else { return nil }
-        let byFolder = Dictionary(grouping: items) { BrowserSource.parent(of: $0)?.folderPath ?? "" }
-        guard let (path, members) = byFolder.max(by: { $0.value.count < $1.value.count }),
-              members.count * 2 >= items.count, path != FreeboxClient.rootPath,
-              let last = path.split(separator: "/").last else { return nil }
-        let name = FolderName.spoken(String(last))
-        return MorningPlan.telling(name) ? name : nil
+        FolderName.telling(of: items)
     }
 
     /// The town a geocoder label names: « Montmartre, Paris » → « Paris », « Rome, Italie » →

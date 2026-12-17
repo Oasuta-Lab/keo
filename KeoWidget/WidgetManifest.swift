@@ -49,6 +49,48 @@ struct WidgetManifest: Codable, Sendable {
         let label: String
         /// Total found for the day, which can exceed what was rendered.
         let total: Int
+        /// What each image's year was, in the same order: « Noël · 10 photos » (`note`).
+        /// Written by the app, which knows the folders and the counts; the widget only lays
+        /// the words under the photo.
+        let notes: [String]
+    }
+
+    /// « Il y a trois ans, jour pour jour »: under the year, in big, on « Ce jour-là ». « Jour
+    /// pour jour » holds because the widget only shows the memories of the day the manifest
+    /// was stamped, and refuses them past midnight. Words up to twelve, like the app. Without
+    /// « jour pour jour » where a small widget at a large text size has room for one line.
+    static func ago(_ year: Int, now: Date, toTheDay: Bool = true,
+                    calendar: Calendar = .current) -> String {
+        let tail = toTheDay ? ", jour pour jour" : ""
+        let spelled = ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit",
+                       "neuf", "dix", "onze", "douze"]
+        switch calendar.component(.year, from: now) - year {
+        case ..<1: return "Cette année"
+        case 1: return "L'année dernière" + tail
+        case let years:
+            let count = years < spelled.count ? spelled[years] : String(years)
+            return "Il y a \(count) ans" + tail
+        }
+    }
+
+    /// « Noël · 10 photos »: the folder when one can stand for the year, then what the year
+    /// holds. The count is left out when the app does not know it whole, and the folder
+    /// when none says anything: never a guess, and never an empty line.
+    static func note(folder: String?, photos: Int?, videos: Int?) -> String {
+        var parts: [String] = []
+        if let folder { parts.append(folder) }
+        if let photos, let videos, photos + videos > 0 {
+            parts.append(Plural.media(photos: photos, videos: videos))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The panel under the photo of « Ce jour-là »: a paper white and a near black, and the
+    /// app's Muted on each. The extension has no asset catalog, so the values live here,
+    /// where the check command reads them and holds the note to Lumière's 5:1.
+    enum Panel {
+        static let ground = (light: "FBF9F5", dark: "1C1C1E")
+        static let muted = (light: "636366", dark: "98989F")
     }
 
     /// How much of the library the index has actually read.
@@ -120,7 +162,7 @@ struct WidgetManifest: Codable, Sendable {
         }
     }
 
-    static let currentVersion = 3
+    static let currentVersion = 4
     static let group = "group.com.oasutalab.keo"
     static let fileName = "widget.json"
     /// Fixed name for the memories directory, so a stale day's files are overwritten rather
