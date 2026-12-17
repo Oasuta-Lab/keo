@@ -3457,6 +3457,11 @@ actor IndexStore {
         return found
     }
 
+    /// The folders the coverage counts. The root is the list of volumes, which has no date:
+    /// it can never be stamped, so counting it left every finished pass one folder short —
+    /// « 26 dossiers indexés (sur 27 connus) » — and the coverage partial for ever.
+    private static let onTheNAS = "path <> '\(FreeboxClient.rootPath)'"
+
     /// The five scalars the coverage widget lives on.
     ///
     /// Not `homeSummary()`, which also scans for memories and year tallies: this one runs on
@@ -3464,9 +3469,10 @@ actor IndexStore {
     func widgetCoverage() throws -> WidgetManifest.Coverage {
         try open()
         var coverage = WidgetManifest.Coverage()
-        coverage.knownFolders = Int(try scalar("SELECT count(*) FROM folder") ?? 0)
+        coverage.knownFolders = Int(try scalar(
+            "SELECT count(*) FROM folder WHERE \(Self.onTheNAS)") ?? 0)
         coverage.indexedFolders = Int(try scalar(
-            "SELECT count(*) FROM folder WHERE mtime IS NOT NULL") ?? 0)
+            "SELECT count(*) FROM folder WHERE mtime IS NOT NULL AND \(Self.onTheNAS)") ?? 0)
         coverage.unreadFiles = Int(try scalar("SELECT count(*) FROM file WHERE read = 0") ?? 0)
         // Same population as `datelessFiles()` lists, so the number on the Lock Screen and
         // the rows behind the tap cannot disagree.
@@ -3627,9 +3633,10 @@ actor IndexStore {
                                 + "AND \(Self.keptByID())") {
             summary.firstCapture = Date(timeIntervalSince1970: Double(first))
         }
-        summary.knownFolders = Int(try scalar("SELECT count(*) FROM folder") ?? 0)
+        summary.knownFolders = Int(try scalar(
+            "SELECT count(*) FROM folder WHERE \(Self.onTheNAS)") ?? 0)
         summary.indexedFolders = Int(try scalar(
-            "SELECT count(*) FROM folder WHERE mtime IS NOT NULL") ?? 0)
+            "SELECT count(*) FROM folder WHERE mtime IS NOT NULL AND \(Self.onTheNAS)") ?? 0)
         summary.unreadFiles = Int(try scalar("SELECT count(*) FROM file WHERE read = 0") ?? 0)
         summary.fileCount = Int(try scalar("SELECT count(*) FROM file") ?? 0)
         summary.bytes = try scalar("SELECT coalesce(sum(bytes), 0) FROM folder") ?? 0
@@ -3642,9 +3649,10 @@ actor IndexStore {
         try open()
         var stats = LibraryStats()
 
-        stats.knownFolders = Int(try scalar("SELECT count(*) FROM folder") ?? 0)
+        stats.knownFolders = Int(try scalar(
+            "SELECT count(*) FROM folder WHERE \(Self.onTheNAS)") ?? 0)
         stats.indexedFolders = Int(try scalar(
-            "SELECT count(*) FROM folder WHERE mtime IS NOT NULL") ?? 0)
+            "SELECT count(*) FROM folder WHERE mtime IS NOT NULL AND \(Self.onTheNAS)") ?? 0)
         stats.unreadFiles = Int(try scalar("SELECT count(*) FROM file WHERE read = 0") ?? 0)
 
         stats.years = try years()

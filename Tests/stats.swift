@@ -257,3 +257,42 @@ func checkRootIsNotItsOwnChild() async throws {
     print("ok — la racine n'est pas son propre sous-dossier, garde les siens, "
         + "et les frères de même préfixe ne débordent pas")
 }
+
+// OAS-60: a finished pass read « 26 dossiers indexés (sur 27 connus) ». The walk starts at the
+// root, the list of volumes, which has no date and is therefore never stamped. The coverage
+// counts the folders on the NAS, the root left out, in all three places that report it.
+func checkCoverageLeavesTheRootOut() async throws {
+    let home = FileManager.default.temporaryDirectory
+        .appendingPathComponent("keo-racine-\(ProcessInfo.processInfo.processIdentifier)")
+    try? FileManager.default.removeItem(at: home)
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+
+    let store = IndexStore(directory: home)
+    let generation = try await store.beginGeneration()
+    // As the walk commits it: the root with no date, then every folder read end to end.
+    let root = FreeboxClient.rootPath
+    try await store.commit([], in: root, generation: generation,
+                           stamp: FolderStamp.Completion(modified: nil, childCount: 1,
+                                                         mediaCount: 0, bytes: 0))
+    for folder in ["/NAS", "/NAS/Photos"] {
+        try await store.commit([], in: folder, generation: generation,
+                               stamp: FolderStamp.Completion(modified: Date(), childCount: 1,
+                                                             mediaCount: 0, bytes: 0))
+    }
+
+    let stats = try await store.statistics(under: root)
+    assert(stats.knownFolders == 2 && stats.indexedFolders == 2,
+           "la racine (la liste des volumes) n'est pas un dossier du NAS — "
+           + "\(stats.indexedFolders)/\(stats.knownFolders)")
+    assert(!stats.isPartial, "une passe complète n'affiche pas le bandeau « partiel »")
+    let summary = try await store.homeSummary()
+    assert(summary.knownFolders == 2 && summary.indexedFolders == 2 && !summary.isPartial,
+           "l'accueil compte comme les statistiques — "
+           + "\(summary.indexedFolders)/\(summary.knownFolders)")
+    let coverage = try await store.widgetCoverage()
+    assert(coverage.knownFolders == 2 && coverage.indexedFolders == 2 && !coverage.isPartial,
+           "le widget aussi — \(coverage.indexedFolders)/\(coverage.knownFolders)")
+
+    print("ok — une passe complète compte tous ses dossiers, sans la racine")
+}
