@@ -59,7 +59,7 @@ swiftc -swift-version 6 -D DEBUG \
   Keo/UI/MediaDate.swift Keo/UI/RailLayout.swift Keo/UI/BrowserSource.swift \
   Keo/UI/DeepLink.swift Keo/UI/HumanDate.swift Keo/UI/IndexingLine.swift \
   Keo/UI/Climb.swift Keo/UI/FrontPage.swift Keo/UI/DayPages.swift Keo/UI/PhotoFacts.swift \
-  Keo/UI/Cartel.swift \
+  Keo/UI/Cartel.swift Keo/UI/Chapter.swift \
   Tests/main.swift Tests/store.swift Tests/favourites.swift Tests/videodatechecks.swift \
   Tests/sync.swift Tests/search.swift Tests/covers.swift Tests/notes.swift \
   Tests/stats.swift Tests/widget.swift Tests/links.swift Tests/live.swift Tests/dates.swift \
@@ -68,7 +68,7 @@ swiftc -swift-version 6 -D DEBUG \
   Tests/reminders.swift Tests/thumbformat.swift Tests/discards.swift Tests/trash.swift Tests/triage.swift \
   Tests/hasard.swift Tests/similar.swift Tests/duel.swift Tests/doubles.swift Tests/une.swift Tests/yearbyyear.swift Tests/veil.swift Tests/legibility.swift Tests/lumiere.swift \
   Tests/exports.swift Tests/photoinfo.swift Tests/places.swift Tests/infoplace.swift \
-  Tests/elapsed.swift Tests/legende.swift \
+  Tests/elapsed.swift Tests/legende.swift Tests/chapitre.swift \
   -o /tmp/keocheck && /tmp/keocheck
 ```
 

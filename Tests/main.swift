@@ -955,5 +955,6 @@ try await checkInfoPlace()
 
 checkElapsed()
 checkCartel()
+checkChapter()
 
 try await checkWidget()

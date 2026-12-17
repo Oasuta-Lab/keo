@@ -844,6 +844,35 @@ actor IndexStore {
         return found
     }
 
+    /// Where each of these photos was taken, for those the index knows a position of: the
+    /// opening sentence of a page names a town only when most of its photos stood there.
+    /// Asked folder by folder, since a page's photos come from a handful of them.
+    func positions(of items: [Item]) throws -> [Item.ID: PlaceTag] {
+        try open()
+        let wanted = Set(items.map(\.id))
+        let folders = Set(items.map { ($0.path as NSString).deletingLastPathComponent })
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try prepare("""
+            SELECT fi.name, fi.lat, fi.lon
+            FROM file fi JOIN folder d ON d.id = fi.folder_id
+            WHERE d.path = ?1 AND fi.geo = 1
+            """, into: &statement)
+        var found: [Item.ID: PlaceTag] = [:]
+        for folder in folders {
+            sqlite3_reset(statement)
+            bind(statement, 1, folder)
+            while sqlite3_step(statement) == SQLITE_ROW {
+                guard let name = sqlite3_column_text(statement, 0) else { continue }
+                let id = folder + "/" + String(cString: name)
+                guard wanted.contains(id) else { continue }
+                found[id] = .at(latitude: sqlite3_column_double(statement, 1),
+                                longitude: sqlite3_column_double(statement, 2))
+            }
+        }
+        return found
+    }
+
     /// `nil` when the spot was never asked; `.some(nil)` when it was, and has no name.
     func placeName(_ spot: String) throws -> String?? {
         try open()

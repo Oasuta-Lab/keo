@@ -253,6 +253,10 @@ private func checkPlaceStorage() async throws {
            "le lieu lu par l'indexeur est sur la carte, avec sa date — \(placed.map(\.item.name))")
     let count1 = try await store.placedCount()
     assert(count1 == 1, "le compte de l'accueil suit")
+    let spots = try await store.positions(of: [photo("situee.jpg"), photo("nulle-part.jpg"),
+                                               photo("sans-date.jpg"), photo("jamais-vue.jpg")])
+    assert(spots.count == 1 && spots[photo("situee.jpg").id] == lyon,
+           "la phrase d'ouverture ne reçoit que les positions connues — \(spots)")
     var todo = try await store.placeless(limit: 10)
     assert(todo.map(\.name) == ["ancienne3.jpg", "ancienne2.jpg", "ancienne.jpg"],
            "la relecture ne vise que les photos datées jamais regardées, les plus récentes d'abord — "

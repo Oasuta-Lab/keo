@@ -84,7 +84,29 @@ func checkFrontPage() {
     assert(when(day(2026, 11, 30)) == "Lundi", "six jours avant, c'est encore « lundi »")
     assert(when(day(2026, 11, 29)) != "Dimanche", "sept jours avant, « dimanche » serait aujourd'hui")
 
-    print("ok — la une de l'accueil (années, dernier moment, préfixes, dates)")
+    // The chapôs and the colophon.
+    assert(FrontPage.pinsLine(0) == nil && FrontPage.pinsLine(1) == "Le dossier que tu as épinglé."
+           && FrontPage.pinsLine(4) == "Les quatre dossiers que tu as épinglés.",
+           "le chapô des épinglés compte en lettres, et se tait sans épinglé")
+    func latest(_ date: Date) -> String {
+        FrontPage.latestLine(date, now: now, locale: french, calendar: calendar)
+    }
+    assert(latest(day(2026, 12, 5)) == "La plus récente a été prise hier.", latest(day(2026, 12, 5)))
+    assert(latest(day(2026, 12, 4)) == "La plus récente a été prise vendredi.", latest(day(2026, 12, 4)))
+    assert(latest(day(2026, 11, 29)) == "La plus récente a été prise le dimanche 29 novembre.",
+           "une date prend son article — \(latest(day(2026, 11, 29)))")
+    let library = [YearTally(year: 2009, photos: 12_000, videos: 0),
+                   YearTally(year: 2026, photos: 6_960, videos: 312)]
+    let colophon = FrontPage.colophon(library) ?? "rien"
+    // The thousands separator is the locale's, as everywhere `Plural` counts.
+    assert(colophon.hasPrefix("18") && colophon.hasSuffix(
+               "960 photos et 312 vidéos, de 2009 à 2026. Toutes sont restées sur la Freebox."),
+           "le colophon : les photos datées, les années qu'elles couvrent — \(colophon)")
+    assert(FrontPage.colophon([YearTally(year: 2026, photos: 1, videos: 0)])
+           == "1 photo, en 2026. Elle est restée sur la Freebox.", "une seule photo, une seule année")
+    assert(FrontPage.colophon([]) == nil, "rien de daté : pas de colophon")
+
+    print("ok — la une de l'accueil (années, dernier moment, préfixes, dates, chapôs, colophon)")
 }
 
 // The clock over the front page: light while the photograph is under it, the system's after.
