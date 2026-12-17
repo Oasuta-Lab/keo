@@ -56,6 +56,8 @@ struct ViewerView: View {
     @State private var details: [Item.ID: PhotoDetails] = [:]
     /// Each photo's light, read from its thumbnail as it comes on screen (Lumière).
     @State private var lights: [Item.ID: PhotoLight.Light] = [:]
+    /// Where each photo was taken, once named: for the cartel, which never shows coordinates.
+    @State private var places: [Item.ID: String] = [:]
     @Environment(\.colorSchemeContrast) private var colorContrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -144,6 +146,11 @@ struct ViewerView: View {
         }
         .task(id: currentID) { await readMarks() }
         .task(id: currentID) { await readLight() }
+        // Again once the info panel has read the file's own GPS block, for a photo the index
+        // had no position for.
+        .task(id: [currentID ?? "", currentID.flatMap { details[$0] } == nil ? "" : "lu"]) {
+            await readPlace()
+        }
         // An undo while the photo is open must move the heart back too.
         .onChange(of: undoer.revision) { _, _ in
             Task {
@@ -179,6 +186,24 @@ struct ViewerView: View {
         guard let current, current.kind == .image, lights[current.id] == nil,
               let light = await PhotoLight.read(current, client: client) else { return }
         lights[current.id] = light
+    }
+
+    /// The cache first; the geocoder only for a spot never asked, one request at a time
+    /// (\`PlaceNamer\`), and dropped when paging moves on before it answers.
+    private func readPlace() async {
+        guard let current, places[current.id] == nil,
+              let position = PhotoFacts.position(of: current, details: details[current.id])
+        else { return }
+        let lookup: PlaceName.Lookup
+        if let known = await PlaceNamer.shared.remembered(latitude: position.latitude,
+                                                          longitude: position.longitude) {
+            lookup = known
+        } else {
+            lookup = await PlaceNamer.shared.name(latitude: position.latitude,
+                                                  longitude: position.longitude)
+        }
+        guard !Task.isCancelled, case .named(let name) = lookup else { return }
+        places[current.id] = name
     }
 
     private func readMarks() async {
@@ -295,38 +320,46 @@ struct ViewerView: View {
 
     /// Top: only what must not be thumb-reachable — closing, and knowing what you are looking at.
     private var chrome: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Button { dismiss() } label: { Glyph("xmark", tint: palette.top, glass: glass(palette.top)) }
                 .accessibilityLabel("Fermer")
 
-            Spacer(minLength: 0)
-
-            if let current {
-                VStack(spacing: 1) {
-                    Text(current.name)
-                        .font(.footnote.weight(.medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    // A white at 0.85 rather than Muted: the grey is opaque, and to read at 5:1
-                    // over a white sky it would need a glass that is all but black.
-                    if let caption {
-                        dateLine(caption)
-                            .font(.caption2)
+            // A frame rather than two spacers: each spacer cost the stack's spacing on both
+            // sides, and the day, with 234 pt left, broke in two at the default size.
+            Group {
+                if let cartel {
+                    VStack(spacing: 1) {
+                        // One line while it fits; only at the large sizes does the day wrap.
+                        ViewThatFits(in: .horizontal) {
+                            Text(cartel.day).lineLimit(1)
+                            Text(cartel.day)
+                        }
+                        .font(.subheadline.weight(.bold))
+                        .fontDesign(.rounded)
+                        // A white at 0.85 rather than Muted: the grey is opaque, and to read at
+                        // 5:1 over a white sky it would need a glass that is all but black.
+                        detailLine(cartel)
+                            .font(.caption)
                             .foregroundStyle(.white.opacity(PhotoLight.caption))
                     }
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                // A capsule at one line of each, a rounded rectangle once the text sizes stack
-                // the date on several lines: a capsule that tall is an oval, and bites the words.
-                .background {
-                    TintedGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
-                                tint: palette.top, opacity: glass(palette.top))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white)
+                    // Bounded: at AX3 the day took four lines and the label sat over a third
+                    // of the photo. The info panel, a swipe away, grows without a bound.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(cartel.spoken)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    // A capsule at one line of each, a rounded rectangle once the text sizes
+                    // stack the lines: a capsule that tall is an oval, and bites the words.
+                    .background {
+                        TintedGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
+                                    tint: palette.top, opacity: glass(palette.top))
+                    }
                 }
             }
-
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity)
 
             // The swipe up is invisible to VoiceOver and to anyone who does not know it is
             // there; the button is the same door, and it balances the close button.
@@ -337,21 +370,26 @@ struct ViewerView: View {
         .padding(.horizontal, 16)
     }
 
-    /// « 11 mai 2024 à 12:40 · il y a 2 ans » on one line while it fits; at the large text
-    /// sizes the elapsed time goes under the date rather than breaking it in the middle.
+    private var cartel: Cartel? {
+        guard let current else { return nil }
+        return Cartel(date: caption, place: places[current.id], ago: caption?.ago())
+    }
+
+    /// « 16 h 42 · Larmor-Plage · il y a deux ans » on one line while it fits; at the large
+    /// text sizes the elapsed time goes under the hour and the place rather than breaking the
+    /// line in the middle.
     @ViewBuilder
-    private func dateLine(_ caption: MediaDate) -> some View {
-        if let ago = caption.ago() {
+    private func detailLine(_ cartel: Cartel) -> some View {
+        if let moment = cartel.moment, let ago = cartel.ago {
             ViewThatFits(in: .horizontal) {
-                Text("\(caption.text) · \(ago)").lineLimit(1)
+                Text("\(moment) · \(ago)").lineLimit(1)
                 VStack(spacing: 1) {
-                    Text(caption.text)
+                    Text(moment)
                     Text(ago)
                 }
-                .multilineTextAlignment(.center)
             }
-        } else {
-            Text(caption.text)
+        } else if let detail = cartel.detail {
+            Text(detail)
         }
     }
 
@@ -459,7 +497,7 @@ struct ViewerView: View {
                 ActionGlyph(pile ? "arrow.uturn.backward" : "trash")
             }
             .disabled(acting)
-            .accessibilityLabel(pile ? "Remettre" : "Supprimer")
+            .accessibilityLabel(pile ? "Remettre" : "Mettre de côté")
 
             Menu {
                 if let current {

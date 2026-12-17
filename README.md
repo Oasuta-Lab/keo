@@ -683,7 +683,7 @@ though, cannot sort on it without downloading a piece of every file.
 
 ### How long ago
 
-Beside a capture date, how long ago: « 11 mai 2024 à 12:40 · il y a deux ans », to place the
+Beside a capture date, how long ago: « 12 h 40 · il y a deux ans » under « Samedi 11 mai 2024 », to place the
 photo at a glance (`MediaDate.ago`, checked in `Tests/elapsed.swift`). The rule:
 
 - **The words of « Ce jour-là »**: the same `HumanDate.yearsAgo`, lowercased, so the two
@@ -705,6 +705,29 @@ To check by hand: a photo with an EXIF date of a few years ago says « · il y a
 the same words as « Ce jour-là »; a photo of this year says nothing more than its date; a photo
 shown « Modifié le … » says nothing more either; at AX3 « il y a N ans » has a line of its own
 under the date, and the capsule becomes a rounded rectangle rather than an oval.
+
+### The cartel
+
+The top of the viewer is a cartel, the way a museum labels a picture: the day in full in the
+rounded face, « Lundi 11 août 2025 », then « 16 h 42 · Larmor-Plage · l'année dernière »
+(`Cartel`, `Keo/UI/`, checked in `Tests/legende.swift`). The file name used to lead it; it
+lives in the info panel, under « Nom du fichier ».
+
+- **The hour the French way**, « 16 h 42 », not the clock's « 16:42 ».
+- **The place only once it has a name** (`PlaceNamer`: the cache, then Apple's geocoder, one
+  request at a time, dropped when paging moves on). Never coordinates: the panel shows them.
+  For a photo the index has no position for, the place appears once the panel has read the
+  file's own GPS block.
+- **A copy date keeps its name**: « Modifié le 16 décembre 2021 », no weekday, no « il y a ».
+  No date at all: « Date de prise de vue inconnue ».
+- **One element for VoiceOver**, read in the order printed: « Lundi 11 août 2025, 16 h 42,
+  Larmor-Plage, l'année dernière ».
+- Same inks as before (white, and white at 0.85), so `PhotoLight.glass` still guarantees 5:1
+  over the brightest photo.
+
+To check by hand: a photo with a GPS position and a date shows the three; paging quickly
+through a folder asks the geocoder for nothing but the photo that stays on screen; « i » still
+shows the file name; at AX3 the elapsed time goes on a line of its own.
 
 ## The copy date stays out of the timeline
 
