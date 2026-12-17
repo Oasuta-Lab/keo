@@ -87,7 +87,7 @@ func checkCardDeck() {
     let under = (1..<CardDeck.visible).map { CardDeck.pose(depth: $0, order: 7 + $0) }
     assert(zip([top] + under, under).allSatisfy { $0.y < $1.y && $0.scale > $1.scale },
            "plus bas dans le paquet, plus bas et plus petit")
-    assert(under.allSatisfy { abs($0.degrees) > 1 && abs($0.degrees) <= 4 },
+    assert(under.allSatisfy { abs($0.degrees) > 2 && abs($0.degrees) <= 5 },
            "les tirages dessous sont légèrement tournés, jamais de travers")
     assert(under[0].degrees * under[1].degrees < 0, "deux tirages voisins ne sont jamais tournés du même côté")
     assert(CardDeck.pose(depth: 2, order: 9).degrees.sign == CardDeck.pose(depth: 1, order: 9).degrees.sign,

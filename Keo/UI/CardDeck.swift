@@ -137,7 +137,7 @@ enum CardDeck {
     static func pose(depth: Int, order: Int) -> Pose {
         guard depth > 0 else { return Pose(y: 0, scale: 1, degrees: 0) }
         let turn = order.isMultiple(of: 2) ? 1.0 : -1.0
-        return Pose(y: CGFloat(depth) * 12, scale: 1 - CGFloat(depth) * 0.04,
-                    degrees: turn * (1.5 + Double(depth)))
+        return Pose(y: CGFloat(depth) * 14, scale: 1 - CGFloat(depth) * 0.04,
+                    degrees: turn * (2 + 1.5 * Double(depth)))
     }
 }

@@ -52,7 +52,9 @@ struct TriageView: View {
     @State private var touchedPile = false
     @State private var pileKeys: Set<DiscardKey> = []
     @State private var pileTotals: (count: Int, bytes: Int64) = (0, 0)
-    @State private var lights: [Item.ID: PhotoLight.Light] = [:]
+    /// The light on screen: the last one read, kept until the next photo has given its own, so
+    /// the ground fades from one light to the next instead of dropping to black between them.
+    @State private var light: PhotoLight.Light?
     @State private var failure: String?
 
     private static let lookahead = 6
@@ -99,7 +101,7 @@ struct TriageView: View {
     /// Always the dark light, like the viewer's: the sort is dark in every appearance. Plain
     /// black until the top photo has given its own.
     private var palette: PhotoLight.Palette {
-        guard showingRecap == false, let current = series?.current, let light = lights[current.id]
+        guard !showingRecap, series?.current != nil, let light
         else { return PhotoLight.Palette(top: .zero, middle: .zero, bottom: .zero, card: .zero) }
         return PhotoLight.palette(for: light, .dark, increased: colorContrast == .increased)
     }
@@ -153,14 +155,17 @@ struct TriageView: View {
                     .rotationEffect(.degrees(pose.degrees
                         + (onTop ? CardDeck.tilt(drag, reduceMotion: reduceMotion) : 0)))
                     .offset(x: onTop ? drag.width : 0, y: pose.y + (onTop ? drag.height * 0.2 : 0))
-                    .zIndex(Double(-depth))
                     .allowsHitTesting(onTop)
+                    // Every gesture has its action, for VoiceOver and Switch Control. Only the top
+                    // card is heard; the actions sit on every card so that a card rising to the
+                    // top keeps its identity, and its image, instead of being rebuilt.
                     .accessibilityHidden(!onTop)
+                    .accessibilityAction(named: "Mettre de côté") { send(.aside) }
+                    .accessibilityAction(named: "Garder") { send(.keep) }
                     .transition(onTop && returning != nil
                                 ? .asymmetric(insertion: .offset(returning ?? .zero), removal: .opacity)
                                 : .opacity)
-                    .modifier(TopCardActions(active: onTop, keep: { send(.keep) },
-                                             aside: { send(.aside) }))
+                    .zIndex(Double(-depth))
             }
         }
         .gesture(swipe, including: enlarged ? .subviews : .all)
@@ -378,9 +383,10 @@ struct TriageView: View {
 
     /// From the thumbnail the deck already shows, never the original.
     private func readLight() async {
-        guard let current = series?.current, lights[current.id] == nil,
-              let light = await PhotoLight.read(current, client: client) else { return }
-        lights[current.id] = light
+        guard let current = series?.current,
+              let read = await PhotoLight.read(current, client: client), !Task.isCancelled
+        else { return }
+        light = read
     }
 
     private func prefetch() {
@@ -459,24 +465,6 @@ struct TriageView: View {
                 failure = "La photo n'a pas pu être repêchée."
             }
             busy = false
-        }
-    }
-}
-
-/// The two answers as actions on the top card, for VoiceOver and Switch Control: nothing in
-/// the deck exists only under the thumb. Only the top card carries them.
-private struct TopCardActions: ViewModifier {
-    let active: Bool
-    let keep: () -> Void
-    let aside: () -> Void
-
-    func body(content: Content) -> some View {
-        if active {
-            content
-                .accessibilityAction(named: "Mettre de côté") { aside() }
-                .accessibilityAction(named: "Garder") { keep() }
-        } else {
-            content
         }
     }
 }
