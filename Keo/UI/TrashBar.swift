@@ -1,7 +1,12 @@
 import SwiftUI
 
-/// « Déplacer dans la corbeille », at the foot of the pile: the one gesture that changes the
+/// « Envoyer dans la corbeille », at the foot of the pile: the one gesture that changes the
 /// NAS, so it only shows when the box answers, and asks exactly once.
+///
+/// In the accent, filled, rather than the system's destructive red on grey: that red read at
+/// 2.94:1 on a light page and nothing about the gesture destroys. The opaque fill keeps the
+/// label at the accent's own contrast with `OnAccent` (above 6:1 in both appearances),
+/// whatever light the page underneath has taken.
 ///
 /// One confirmation for the whole batch, never one per photo: an alert per file teaches to
 /// tap through without reading. It says how many, how heavy, where they go, and what is worth
@@ -27,19 +32,21 @@ struct TrashBar: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: 0)
             if reachable {
-                Button(role: .destructive) { prepare() } label: {
+                Button { prepare() } label: {
                     HStack(spacing: 8) {
                         if running {
-                            ProgressView()
+                            ProgressView().tint(Color("OnAccent"))
                         } else {
                             Image(systemName: "trash")
                         }
-                        Text(running ? "Déplacement en cours…" : "Déplacer dans la corbeille")
+                        Text(running ? "Envoi en cours…" : "Envoyer dans la corbeille")
                     }
                     .font(.body.weight(.semibold))
+                    .foregroundStyle(Color("OnAccent"))
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.borderedProminent)
+                .tint(.accentColor)
                 .disabled(running)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -49,13 +56,13 @@ struct TrashBar: View {
             reachable = await client.answers()
             trace("trash door reachable=\(reachable)")
         }
-        .confirmationDialog("Déplacer dans la Corbeille Keo ?",
+        .confirmationDialog("Envoyer dans la Corbeille Keo ?",
                             isPresented: Binding(get: { proposal != nil },
                                                  set: { if !$0 { proposal = nil } }),
                             titleVisibility: .visible, presenting: proposal) { proposal in
             Button(proposal.plan.fileCount > 1
-                       ? "Déplacer les \(proposal.plan.fileCount.formatted()) fichiers"
-                       : "Déplacer le fichier",
+                       ? "Envoyer les \(proposal.plan.fileCount.formatted()) fichiers"
+                       : "Envoyer le fichier",
                    role: .destructive) { run(proposal.plan) }
             Button("Annuler", role: .cancel) {}
         } message: { proposal in

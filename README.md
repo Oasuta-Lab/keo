@@ -1476,7 +1476,8 @@ exactly like a folder.
 ## The "À supprimer" pile
 
 The owner wants to be able to get rid of files. The first step is a pile kept on the phone:
-**« Supprimer » sets a file aside**, and nothing else; the pile works away from home, which is
+**« Mettre de côté » sets a file aside**, and nothing else (it was « Supprimer », which said
+what the button does not do); the pile works away from home, which is
 two thirds of the time. Emptying it into « Corbeille Keo » on the box is the separate door
 described in the next section, the only one that changes the NAS.
 
@@ -1508,8 +1509,10 @@ described in the next section, the only one that changes the NAS.
   while the pile is not empty. It opens an ordinary `BrowserView` on `BrowserSource.discards`,
   pushed through `\.stackPath` like every grid (no new destination). « Tout remettre » in the
   toolbar, « Remettre » per file (menu, selection, viewer). A still comes back with the video
-  that left with it. « Déplacer dans la corbeille », at the foot of that grid, is the next
-  section.
+  that left with it. At the head of the grid, a sentence says what waits, how heavy, that
+  nothing has moved on the Freebox yet, where it will go and how it comes back
+  (`DiscardPile.waiting`, `DiscardPile.destination`). « Envoyer dans la corbeille », at the
+  foot of that grid, is the next section.
 - **Widget and reminders.** The pile's revision is part of the widget's render signature, and a
   change to the pile replans the mornings, so neither waits for the next pass.
 
@@ -1517,9 +1520,9 @@ described in the next section, the only one that changes the NAS.
 
 On the device, box reachable or not (nothing here needs it):
 
-1. Open a folder, long-press a photo: « Supprimer » is the last line, in red. Tap it: the tile
+1. Open a folder, long-press a photo: « Mettre de côté » is the last line, in red. Tap it: the tile
    leaves, the banner says « Mis de côté ». « Annuler »: the tile comes back where it was.
-2. Long-press a folder tile: no « Supprimer ».
+2. Long-press a folder tile: no « Mettre de côté ».
 3. In full screen, the trash is the first slot. Tap it: the viewer moves to the next photo; on
    the last photo of a folder it closes. « Annuler » from the banner in the viewer brings the
    photo back into the pager and the grid.
@@ -1611,7 +1614,8 @@ describes the NAS, not the index.
 **What is kept.** Favourites, notes and collections are keyed on the path and nothing purges
 them: putting a file back must find them again. The confirmation says how many are concerned.
 
-**The gesture.** At the foot of the pile's grid, **« Déplacer dans la corbeille »**, shown only
+**The gesture.** At the foot of the pile's grid, **« Envoyer dans la corbeille »**, filled in
+the accent (the system's red on grey read at 2.94:1, and nothing here destroys), shown only
 once the box has answered a listing within four seconds (away from home the hostname still
 resolves, to an address that never answers). One confirmation for the whole batch: « 42
 fichiers · 1,2 Go iront dans « Corbeille Keo » sur la Freebox. Rien n'est effacé : la corbeille
@@ -1793,10 +1797,10 @@ below.
 On the iPhone, at home, with a folder of copies of no value (never a real album):
 
 1. Set aside a photo, a Live Photo whose Live button plays, and a PDF of the test folder. Open
-   « À supprimer »: « Déplacer dans la corbeille » sits at the foot of the grid.
+   « À supprimer »: « Envoyer dans la corbeille » sits at the foot of the grid.
 2. Airplane mode, reopen the pile: the button does not appear. Back on the home Wi-Fi: it
    appears within a few seconds.
-3. Tap it: one dialog, « Déplacer dans la Corbeille Keo ? », with the count, the weight and
+3. Tap it: one dialog, « Envoyer dans la Corbeille Keo ? », with the count, the weight and
    « Dont 1 vidéo de Live Photos ». Favourite one file and add a note to another beforehand:
    both are counted. « Annuler »: nothing happens, the pile is intact.
 4. Confirm: the banner says « 4 fichiers dans la corbeille » (photo, Live photo and its
@@ -1829,7 +1833,7 @@ On the iPhone, at home, with a folder of copies of no value (never a real album)
 
 The pile answers "this one goes"; sorting answers "go through these". It is iteration 4 of the
 study, and it **writes nothing new to the NAS**: it only fills the pile, and the one way to the
-box stays the pile's own « Déplacer dans la corbeille », with its single confirmation.
+box stays the pile's own « Envoyer dans la corbeille », with its single confirmation.
 
 - **Entry points.** « Trier ces photos » in a grid's … menu (not in the pile, not in Keo's
   trash), and « Trier » in the home Bibliothèque card, which sorts the whole library newest
@@ -1838,11 +1842,14 @@ box stays the pile's own « Déplacer dans la corbeille », with its single conf
 - **The screen.** Black, one photo at a time. Top: ✕, the series title, « 12 / 240 »,
   « Terminer ». Under the photo, the capture date (never the modification date) and the
   weight. Bottom: Supprimer on the left, ↩︎ in the middle, Garder on the right. Swiping left
-  is Supprimer, right is Garder, with the word appearing as the photo leans; **every gesture
+  is « Mettre de côté », right is « Garder », with a stamp (« DE CÔTÉ » in white, « GARDÉE » in
+  the accent, each filled with its button's colours) appearing as the photo leans; **every gesture
   has its button**. Touching the photo fills the screen with the viewer's `ZoomableImage`
   (pinch, double tap), swipes off until « Réduire ». One `.selection` haptic per decision, none
-  for an undo. VoiceOver reads the photo by name and date, the buttons as « Supprimer » and
-  « Garder », and offers both as actions on the photo.
+  for an undo. VoiceOver reads the photo by name and date, the buttons as « Mettre de côté » and
+  « Garder », and offers both as actions on the photo. The screen asks « On la garde ? »
+  above the photo; the two answers are capsules in words, white and accent, no longer the
+  system's red and green, and stack at the largest text sizes.
 - **Stills only.** A video has no place in « Trier ces photos », and a Live video follows its
   still under `DiscardPile.companion`, through the pile's own `discard`: never asked about.
 - **Favourites are never proposed**: taken out before the first photo and said (« 3 favoris
@@ -1890,11 +1897,11 @@ box stays the pile's own « Déplacer dans la corbeille », with its single conf
    on the sixth, « 6 / N ». Photos kept earlier never come back; one put back from the pile
    does.
 7. « Terminer »: the recap counts and weighs, shows the photos set aside; touch one: it leaves
-   the grid and the count. « Déplacer dans la corbeille » shows the pile's usual confirmation
+   the grid and the count. « Envoyer dans la corbeille » shows the pile's usual confirmation
    (the whole pile), and the files arrive in « Corbeille Keo ».
 8. Away from home (cellular, box unreachable): the sort proposes only photos already seen in a
    grid, says how many wait, and the recap says the photos stay in the pile — no trash button.
-9. VoiceOver: the photo reads its name and date; the buttons read « Supprimer », « Garder »;
+9. VoiceOver: the photo reads its name and date; the buttons read « Mettre de côté », « Garder »;
    the rotor actions on the photo do the same.
 
 ## Comparing similar photos
@@ -2016,7 +2023,7 @@ debug-only launch variable, removed before the commit: the same trace line
 8. Close halfway, kill the app, reopen the same folder: the groups already finished are gone
    (« N groupes déjà comparés » when all were kept), the interrupted one starts again without
    its loser.
-9. « Terminer »: the recap counts and weighs; touching a photo rescues it. « Déplacer dans la
+9. « Terminer »: the recap counts and weighs; touching a photo rescues it. « Envoyer dans la
    corbeille » is the pile's usual confirmation (the whole pile).
 10. Home: the « Comparer les photos similaires » row shows the groups and the weight; it drops
     as groups are finished.
@@ -2199,7 +2206,7 @@ tried again at the next opening, so an index being rebuilt does not swallow what
 9. A photo kept earlier by « Trier » in one album, with a copy elsewhere: « Comparer les photos
    similaires » now offers the pair (the old build would have skipped it), while « Trier » on
    the other album still does not propose the copy again.
-10. « Terminer »: the recap speaks of videos; touching one rescues it. « Déplacer dans la
+10. « Terminer »: the recap speaks of videos; touching one rescues it. « Envoyer dans la
     corbeille » is the pile's usual confirmation.
 11. VoiceOver: « Vidéo A », its name, date, weight, length and folder, « suggérée » on the star.
 
@@ -3173,7 +3180,7 @@ Keo long had an advantage here that no gallery has: **neither Edit nor Delete**,
 was read-only. That held until the "À supprimer" pile: its slot is now the first of the
 capsule, left of the export menu, the heaviest gesture where the eye starts and the thumb
 arrives last, at the opposite end from the heart. The gesture itself still writes nothing on
-the NAS; only the pile's own « Déplacer dans la corbeille » does, and it destroys nothing.
+the NAS; only the pile's own « Envoyer dans la corbeille » does, and it destroys nothing.
 
 ### What changes visually
 
@@ -3565,6 +3572,38 @@ end-of-walk verdict with all its counters.
 That is what showed, in black and white, that a resumption visited two folders and declared
 itself finished. **Do not change the indexing lifecycle on the strength of reasoning: hook up
 the console first.**
+
+## The voice
+
+Keo tutoies and writes short sentences; until « La voix » it did so only where it was empty,
+and counted everywhere else. The first step of « Le Récit » gives the words their place
+without adding a colour or a request to the NAS.
+
+- **Empty screens are pages** (`EmptyPage`, `Keo/UI/`), not the system's
+  `ContentUnavailableView`: a title in the rounded face of Home, black weight, 38 pt and never
+  more than 56 at the largest sizes; what the screen is for in ordinary ink; how it fills up,
+  or the error's own words, in Muted; dashed cells where the photos will come on the screens
+  that collect them (Favoris, a collection). Inside a scroll view, so AX3 scrolls rather than
+  clips, except in a list row and on the map's card. The title is a header for VoiceOver.
+  The failures inside a photo page of the viewer and the duel (« Image illisible »,
+  « Lecture impossible ») stay system views: they stand where a photo should be, on black,
+  and are not a screen.
+- **A rule for every sentence: a wrong one is worse than none.** No empty screen promises
+  what it cannot know (an empty folder says it is empty, not why).
+- **The sort asks a question.** « On la garde ? » above the photo; the date told as a
+  memory under it; « Mettre de côté » and « Garder » as two capsules, white and accent. The
+  meaning of the buttons is unchanged: setting aside only fills the pile on the phone.
+- **The pile says what reassures before the button**, not only in its confirmation.
+
+To check by hand, on the simulator and on the device:
+
+1. Favoris, a new collection, the pile, a search with no result, Collections with none, the
+   map with no placed photo, a sort with nothing left: each shows its page, in light and dark.
+2. AX3: every page scrolls, no title is cut; the sort's buttons stack, « Garder » on top.
+3. VoiceOver: the page title is read first, as a header; the dashed cells are not read.
+4. Sort: drag left, « DE CÔTÉ » appears in white; drag right, « GARDÉE » in the accent.
+5. Pile: the sentence counts the photos and the weight; « Envoyer dans la corbeille » is filled
+   in the accent and asks the usual confirmation.
 
 ## Contrast and legibility
 

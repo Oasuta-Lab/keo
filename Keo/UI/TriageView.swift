@@ -85,12 +85,23 @@ struct TriageView: View {
                     .padding(.bottom, 6)
             }
             if let item = series.current {
+                // The question the screen asks, so the two buttons read as its answers.
+                // Bounded: at the largest sizes it would push the photo off the screen.
+                Text("On la garde ?")
+                    .font(.system(.largeTitle, design: .rounded, weight: .black))
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
+                    .accessibilityAddTraits(.isHeader)
                 TriagePhoto(item: item, client: client, reachable: reachable,
                             enlarged: $enlarged, drag: drag, threshold: Self.threshold)
                     .id(item.id)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .gesture(swipe, including: enlarged ? .subviews : .all)
-                    .accessibilityAction(named: "Supprimer") { decide(.discard) }
+                    .accessibilityAction(named: "Mettre de côté") { decide(.discard) }
                     .accessibilityAction(named: "Garder") { decide(.keep) }
                 caption(item)
             }
@@ -124,47 +135,76 @@ struct TriageView: View {
         .padding(.horizontal, 8)
     }
 
-    /// The capture date only — the modification date on a NAS is the copy date — and the
-    /// weight, which is what the decision frees.
+    /// The capture date only — the modification date on a NAS is the copy date — told as a
+    /// memory, then the weight, which is what the decision frees.
     private func caption(_ item: Item) -> some View {
-        let day = item.captureDate.map { HumanDate.story($0) } ?? "Date de prise de vue inconnue"
-        return Text(day + " · " + item.size.formatted(.byteCount(style: .file)))
-            .font(.footnote)
-            .foregroundStyle(Theme.muted)
-            .padding(.vertical, 8)
+        VStack(spacing: 2) {
+            Text(item.captureDate.map { HumanDate.story($0) } ?? "Date de prise de vue inconnue")
+                .font(.headline)
+                .fontDesign(.rounded)
+                .foregroundStyle(.white)
+            Text(item.size.formatted(.byteCount(style: .file)))
+                .font(.footnote)
+                .foregroundStyle(Theme.muted)
+        }
+        .multilineTextAlignment(.center)
+        // The photo gives way rather than the date: at AX3 the day was cut to « Un dimanche… ».
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
     }
 
-    /// Heaviest gesture on the left, as everywhere in Keo; the undo under the resting thumb.
+    /// Heaviest gesture on the left, as everywhere in Keo; the undo between, under the
+    /// resting thumb. The two answers in words and in Keo's accent rather than the system's
+    /// red and green: « Mettre de côté » is what the button does — nothing leaves the NAS
+    /// before the pile's own button — and a red trash can said otherwise.
+    ///
+    /// Side by side while the words fit; at the largest sizes, stacked, « Garder » on top
+    /// where the thumb rests.
     private func bottomBar(_ series: TriageSeries) -> some View {
-        HStack(spacing: 0) {
-            Button(role: .destructive) { decide(.discard) } label: {
-                Label("Supprimer", systemImage: "trash")
-                    .labelStyle(.verticalGlyph)
-                    .foregroundStyle(.red)
-            }
-            .accessibilityLabel("Supprimer")
-            .frame(maxWidth: .infinity)
-
-            Button { undo() } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.title2)
-                    .frame(width: 56, height: 56)
-                    .background(.white.opacity(0.12), in: Circle())
-            }
-            .accessibilityLabel("Annuler la dernière décision")
-            .disabled(series.decisions.isEmpty)
-            .frame(maxWidth: .infinity)
-
-            Button { decide(.keep) } label: {
-                Label("Garder", systemImage: "checkmark")
-                    .labelStyle(.verticalGlyph)
-                    .foregroundStyle(.green)
-            }
-            .accessibilityLabel("Garder")
-            .frame(maxWidth: .infinity)
+        let aside = Button { decide(.discard) } label: {
+            Text("Mettre de côté")
+                // Beside the undo at AX3 the words had 260 pt and came out « Mettre de c… ».
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(.white.opacity(0.14), in: Capsule())
         }
+        let keep = Button { decide(.keep) } label: {
+            Text("Garder")
+                .foregroundStyle(Color("OnAccent"))
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Color.accentColor, in: Capsule())
+        }
+        let back = Button { undo() } label: {
+            Image(systemName: "arrow.uturn.backward")
+                .font(.title3.weight(.semibold))
+                .frame(width: 50, height: 50)
+                .background(.white.opacity(0.14), in: Circle())
+        }
+        .accessibilityLabel("Annuler la dernière décision")
+        .disabled(series.decisions.isEmpty)
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                aside
+                back
+                keep
+            }
+            VStack(spacing: 10) {
+                keep
+                HStack(spacing: 10) {
+                    aside
+                    back
+                }
+            }
+        }
+        .font(.body.weight(.semibold))
+        .lineLimit(1)
         .foregroundStyle(.white)
+        .buttonStyle(.plain)
         .disabled(busy)
+        .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
 
@@ -200,15 +240,10 @@ struct TriageView: View {
     }
 
     private func nothingToSort(_ series: TriageSeries) -> some View {
-        VStack(spacing: 18) {
-            ContentUnavailableView {
-                Label(series.total == 0 && series.waiting == 0 ? "Aucune photo à trier"
-                                                                : "Tout est trié",
-                      systemImage: "checkmark.circle")
-            } description: {
-                Text(series.preamble() ?? "Ce qui est gardé ou mis de côté n'est plus proposé.")
-                    .foregroundStyle(Theme.muted)
-            }
+        EmptyPage(title: series.total == 0 && series.waiting == 0 ? "Rien à trier."
+                                                                   : "Tout est trié.",
+                  lead: series.preamble() ?? "Ce que tu as gardé ou mis de côté ne revient pas "
+                      + "dans le tri.") {
             Button("Fermer") { dismiss() }
                 .buttonStyle(.borderedProminent)
                 .foregroundStyle(Color("OnAccent"))
@@ -498,7 +533,7 @@ private struct TriagePhoto: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.name + (item.captureDate.map { ", " + HumanDate.story($0) } ?? ""))
         .accessibilityAddTraits(.isImage)
-        .accessibilityHint("Glisse à gauche pour supprimer, à droite pour garder")
+        .accessibilityHint("Glisse à gauche pour la mettre de côté, à droite pour la garder")
         .task(id: item.path) {
             let preview = Task { @MainActor in
                 guard let thumb = await ThumbnailPipeline.shared.thumbnail(for: item,
@@ -520,20 +555,23 @@ private struct TriagePhoto: View {
     @ViewBuilder
     private var verdict: some View {
         if leaning < 0 {
-            stamp("Supprimer", color: .red).opacity(Double(-leaning))
+            stamp("De côté", ink: .black, ground: .white).opacity(Double(-leaning))
         } else if leaning > 0 {
-            stamp("Garder", color: .green).opacity(Double(leaning))
+            stamp("Gardée", ink: Color("OnAccent"), ground: .accentColor).opacity(Double(leaning))
         }
     }
 
-    private func stamp(_ word: String, color: Color) -> some View {
+    /// Filled, the two colours of its button: a coloured word over a photograph has no
+    /// contrast to promise, the photo can be any colour, while ink on its own ground keeps
+    /// the button's.
+    private func stamp(_ word: String, ink: Color, ground: Color) -> some View {
         Text(word.uppercased())
             .font(.title.weight(.heavy))
-            .foregroundStyle(color)
+            .fontDesign(.rounded)
+            .foregroundStyle(ink)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(color, lineWidth: 3))
-            .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+            .background(ground, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

@@ -202,6 +202,30 @@ func checkDiscardPile() async throws {
     totals = try await store.discardTotals()
     assert(totals.count == 0 && totals.bytes == 0, "« Tout remettre » vide la pile")
 
+    // The sentence at the head of the pile: what waits, how heavy, and that nothing moved.
+    let french = Locale(identifier: "fr_FR")
+    let mo = Int64(31_000_000)
+    let weight = mo.formatted(.byteCount(style: .file).locale(french))
+    let seven = DiscardPile.waiting(photos: 7, videos: 0, others: 0, bytes: mo, locale: french)
+    assert(seven == "7 photos attendent ton feu vert, \(weight) en tout. "
+           + "Pour l'instant, rien n'a bougé sur la Freebox.", seven ?? "rien")
+    let single = DiscardPile.waiting(photos: 0, videos: 1, others: 0, bytes: mo, locale: french)
+    assert(single == "1 vidéo attend ton feu vert (\(weight)). "
+           + "Pour l'instant, rien n'a bougé sur la Freebox.",
+           "une seule : le verbe au singulier, pas de « en tout » — \(single ?? "rien")")
+    let mixed = DiscardPile.waiting(photos: 3, videos: 1, others: 2, bytes: mo, locale: french)
+    assert(mixed?.hasPrefix("3 photos, 1 vidéo et 2 autres fichiers attendent") == true,
+           "trois sortes, une seule liste — \(mixed ?? "rien")")
+    let files = DiscardPile.waiting(photos: 0, videos: 0, others: 2, bytes: mo, locale: french)
+    assert(files?.hasPrefix("2 fichiers attendent") == true,
+           "des fichiers seuls ne sont pas « autres » — \(files ?? "rien")")
+    assert(DiscardPile.waiting(photos: 0, videos: 0, others: 0, bytes: 0) == nil,
+           "une pile vide n'a pas de phrase : l'écran vide parle à sa place")
+    assert(DiscardPile.destination.contains("« Corbeille Keo »")
+           && DiscardPile.destination.contains("« Remettre en place »")
+           && !DiscardPile.destination.contains("supprim"),
+           "la pile dit où vont les fichiers et comment les remettre, sans parler d'effacer")
+
     print("ok — pile « À supprimer » : dossiers refusés, masquage partout, Live Photo stricte, "
-        + "annulation, totaux, déplacement, locale")
+        + "annulation, totaux, déplacement, locale, phrase de tête")
 }

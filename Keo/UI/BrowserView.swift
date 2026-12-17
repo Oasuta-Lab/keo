@@ -149,6 +149,7 @@ struct BrowserView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     if let masthead { masthead }
+                    if isPile, !contents.isEmpty { PileHead(shown: contents.media + contents.documents) }
 
                     if !contents.folders.isEmpty {
                         LazyVGrid(columns: folderColumns, spacing: 10) {
@@ -451,7 +452,7 @@ struct BrowserView: View {
         } else if isPile {
             Button("Remettre", systemImage: "arrow.uturn.backward") { putBack([item]) }
         } else {
-            Button("Supprimer", systemImage: "trash", role: .destructive) { setAside([item]) }
+            Button("Mettre de côté", systemImage: "trash", role: .destructive) { setAside([item]) }
         }
     }
 
@@ -748,16 +749,17 @@ struct BrowserView: View {
             // does not answer is the box; a favourites list or a collection that fails is
             // local SQLite, and blaming the Freebox sends you hunting for the fault at the
             // other end of the house.
-            ContentUnavailableView(source.isOnNAS ? "Connexion impossible" : "Lecture impossible",
-                                   systemImage: source.isOnNAS
-                                       ? "externaldrive.badge.xmark" : "exclamationmark.triangle",
-                                   description: Text(source.isOnNAS
-                                       ? "La Freebox ne répond pas. Ce que Keo a déjà lu reste "
-                                       + "consultable — ce dossier-ci n'a simplement jamais été "
-                                       + "vu.\n\n" + error
-                                       : "L'index local n'a pas pu être lu. La Freebox n'y est "
-                                       + "pour rien.\n\n" + error)
-                                       .foregroundStyle(Theme.muted))
+            if source.isOnNAS {
+                EmptyPage(title: "La Freebox ne répond pas.",
+                          lead: "Ce que Keo a déjà lu reste là. Ce dossier-ci, il ne l'a "
+                              + "encore jamais vu.",
+                          hint: error)
+            } else {
+                EmptyPage(title: "L'index ne s'ouvre pas.",
+                          lead: "L'index rangé sur ton iPhone n'a pas pu être lu. La Freebox "
+                              + "n'y est pour rien.",
+                          hint: error)
+            }
         } else if contents.isEmpty {
             if source == .favourites, sync.status == .recovering {
                 // Empty because nothing has arrived yet, not because there is nothing.
@@ -768,33 +770,31 @@ struct BrowserView: View {
                 // folder icon — filesystem words for something that is not a folder.
                 switch source {
                 case .favourites:
-                    ContentUnavailableView {
-                        Label("Aucun favori pour l'instant", systemImage: "heart")
-                    } description: {
-                        Text("Un cœur en plein écran, et la photo t'attendra ici.")
-                            .foregroundStyle(Theme.muted)
-                    }
+                    EmptyPage(title: "Rien ici,\npour l'instant.",
+                              lead: "Tes favoris, ce sont les photos que tu montrerais à "
+                                  + "quelqu'un qui passe à la maison.",
+                              hint: "Un cœur sous une photo en plein écran, et elle vient se "
+                                  + "ranger sur cette page.",
+                              awaiting: 6)
                 case .collection:
-                    ContentUnavailableView {
-                        Label("Rien ici pour l'instant", systemImage: "square.stack")
-                    } description: {
-                        Text("Ajoute des photos depuis la grille ou le plein écran : "
-                           + "sélection, puis Collection.")
-                            .foregroundStyle(Theme.muted)
-                    }
+                    EmptyPage(title: "Une collection\nencore vide.",
+                              lead: "Elle rassemblera des photos de partout, sans rien "
+                                  + "déplacer sur la Freebox.",
+                              hint: "Dans une grille ou en plein écran : sélectionne des "
+                                  + "photos, puis Collection.",
+                              awaiting: 6)
                 case .discards:
-                    ContentUnavailableView {
-                        Label("Rien à supprimer", systemImage: "trash")
-                    } description: {
-                        Text("Ce que tu mets de côté avec « Supprimer » attend ici. "
-                           + "Rien ne bouge sur le NAS avant « Déplacer dans la "
-                           + "corbeille ».")
-                            .foregroundStyle(Theme.muted)
-                    }
-                case .results, .memories:
-                    ContentUnavailableView("Rien trouvé", systemImage: "magnifyingglass")
+                    EmptyPage(title: "Rien de côté.",
+                              lead: "Ce que tu mets de côté, pendant le tri ou en plein écran, "
+                                  + "attend ici ton feu vert.",
+                              hint: "Rien ne bouge sur la Freebox avant « Envoyer dans la "
+                                  + "corbeille ».")
+                case .results:
+                    EmptyPage(title: "Rien trouvé.")
+                case .memories:
+                    EmptyPage(title: "Rien ce jour-là.")
                 case .folder:
-                    ContentUnavailableView("Ce dossier est vide", systemImage: "folder")
+                    EmptyPage(title: "Ce dossier\nest vide.")
                 }
             }
         }
@@ -895,7 +895,7 @@ struct BrowserView: View {
                 Button(role: .destructive) {
                     setAside(contents.selectable.filter { selection.contains($0) })
                 } label: {
-                    Label("Supprimer", systemImage: "trash")
+                    Label("Mettre de côté", systemImage: "trash")
                 }
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -1363,5 +1363,39 @@ private struct Row: View {
         let parts = [parent, item.isDirectory
                      ? nil : item.size.formatted(.byteCount(style: .file))].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+/// The head of the pile: what reassures, written before the button rather than only in its
+/// confirmation. The weight is the index's own total, Live videos included, the figure the
+/// confirmation will give; read again whenever the grid changes size.
+private struct PileHead: View {
+    let shown: [Item]
+    @State private var bytes: Int64?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let bytes,
+               let waiting = DiscardPile.waiting(photos: shown.count { $0.kind == .image },
+                                                 videos: shown.count { $0.kind == .video },
+                                                 others: shown.count { $0.kind == .other },
+                                                 bytes: bytes) {
+                Text(waiting)
+                    .font(.title3)
+                Text(DiscardPile.destination)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 16)
+        // Clear of the timeline rail, whose year chip floats over the top right of the grid.
+        .padding(.trailing, 64)
+        .padding(.top, 12)
+        .padding(.bottom, 16)
+        .accessibilityElement(children: .combine)
+        .task(id: shown.count) {
+            bytes = (try? await IndexStore.shared.discardTotals())?.bytes
+        }
     }
 }

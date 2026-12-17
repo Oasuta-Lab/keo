@@ -28,14 +28,13 @@ struct CollectionsView: View {
                     if sync.status == .recovering {
                         SyncRecoveryView()
                     } else {
-                        ContentUnavailableView {
-                            Label("Aucune collection pour l'instant", systemImage: "square.stack")
-                        } description: {
-                            Text("Range tes photos par thème. Une photo peut appartenir à plusieurs "
-                               + "collections, et rien n'est écrit sur le NAS.")
-                                .foregroundStyle(Theme.muted)
-                        } actions: {
+                        EmptyPage(title: "Pas encore\nde collection.",
+                                  lead: "Une collection range tes photos par thème, d'où "
+                                      + "qu'elles viennent. Une photo peut être dans plusieurs.",
+                                  hint: "Rien n'est écrit sur la Freebox.", scrolls: false) {
                             Button("Nouvelle collection") { startCreating() }
+                                .buttonStyle(.borderedProminent)
+                                .foregroundStyle(Color("OnAccent"))
                         }
                     }
                 }
