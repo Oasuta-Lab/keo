@@ -13,8 +13,12 @@ struct TriageRequest: Identifiable {
     let scope: Scope
 }
 
-/// Sorting photo by photo, full screen on black. It only fills the « À supprimer » pile: the
-/// one way to the NAS stays the pile's own button, with its confirmation, offered in the recap.
+/// Sorting photo by photo, full screen on the viewer's dark light. It only fills the « À
+/// supprimer » pile: the one way to the NAS stays the pile's own button, with its
+/// confirmation, offered in the recap.
+///
+/// The photos are a deck of prints: the one on top is thrown to a side, the next ones lie
+/// under it. What the hand means lives in `CardDeck`; this view only draws it.
 ///
 /// Presented as a `fullScreenCover`, like the viewer: no destination is declared here.
 struct TriageView: View {
@@ -22,6 +26,8 @@ struct TriageView: View {
     let request: TriageRequest
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var colorContrast
     @EnvironmentObject private var undoer: Undoer
 
     @State private var series: TriageSeries?
@@ -29,22 +35,35 @@ struct TriageView: View {
     /// One write at a time: a second tap while the first decision is being written would
     /// decide on a photo the reader has not seen yet.
     @State private var busy = false
+    /// The top card is on its way off the table: nothing else may be decided meanwhile.
+    @State private var flying = false
     @State private var showingRecap = false
     @State private var enlarged = false
     @State private var drag: CGSize = .zero
-    /// The haptic's trigger: decisions only, never an undo.
-    @State private var decisionsMade = 0
+    @State private var gripping = false
+    @State private var armed: CardDeck.Side?
+    /// Where an undone card comes back from, read by its insertion.
+    @State private var returning: CGSize?
+    @State private var deckWidth: CGFloat = 393
+    /// The haptics' triggers: Keo's three, and none for an undo.
+    @State private var grips = 0
+    @State private var edges = 0
+    @State private var drops = 0
     @State private var touchedPile = false
     @State private var pileKeys: Set<DiscardKey> = []
     @State private var pileTotals: (count: Int, bytes: Int64) = (0, 0)
+    @State private var lights: [Item.ID: PhotoLight.Light] = [:]
     @State private var failure: String?
 
-    private static let threshold: CGFloat = 110
     private static let lookahead = 6
+
+    private var locked: Bool { busy || flying }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+            LightField(palette: palette, base: PhotoLight.base(.dark), layout: .viewer)
+                .ignoresSafeArea()
             if let series {
                 if series.total == 0 || series.pending.isEmpty {
                     nothingToSort(series)
@@ -59,8 +78,14 @@ struct TriageView: View {
         }
         .preferredColorScheme(.dark)
         .background(ShakeCatcher { undo() })
-        .sensoryFeedback(.selection, trigger: decisionsMade)
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: CardDeck.Feel.grip.intensity),
+                         trigger: grips)
+        .sensoryFeedback(.impact(flexibility: .rigid, intensity: CardDeck.Feel.edge.intensity),
+                         trigger: edges)
+        .sensoryFeedback(.impact(flexibility: .solid, intensity: CardDeck.Feel.drop.intensity),
+                         trigger: drops)
         .task { await start() }
+        .task(id: series?.current?.id) { await readLight() }
         .onChange(of: undoer.revision) { _, _ in Task { await readPile() } }
         .onDisappear { if touchedPile { undoer.changed() } }
         .alert("Tri", isPresented: Binding(get: { failure != nil },
@@ -69,6 +94,14 @@ struct TriageView: View {
         } message: {
             Text(failure ?? "")
         }
+    }
+
+    /// Always the dark light, like the viewer's: the sort is dark in every appearance. Plain
+    /// black until the top photo has given its own.
+    private var palette: PhotoLight.Palette {
+        guard showingRecap == false, let current = series?.current, let light = lights[current.id]
+        else { return PhotoLight.Palette(top: .zero, middle: .zero, bottom: .zero, card: .zero) }
+        return PhotoLight.palette(for: light, .dark, increased: colorContrast == .increased)
     }
 
     // MARK: Sorting
@@ -96,17 +129,43 @@ struct TriageView: View {
                     .padding(.top, 6)
                     .padding(.bottom, 10)
                     .accessibilityAddTraits(.isHeader)
-                TriagePhoto(item: item, client: client, reachable: reachable,
-                            enlarged: $enlarged, drag: drag, threshold: Self.threshold)
-                    .id(item.id)
+                deck(series, top: item)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .gesture(swipe, including: enlarged ? .subviews : .all)
-                    .accessibilityAction(named: "Mettre de côté") { decide(.discard) }
-                    .accessibilityAction(named: "Garder") { decide(.keep) }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { deckWidth = $0 }
                 caption(item)
             }
             bottomBar(series)
         }
+    }
+
+    /// The top card and the two under it. Each card keeps its identity as it rises, so its
+    /// pose animates; under Reduce Motion the whole deck is one view per top card instead,
+    /// and only fades.
+    private func deck(_ series: TriageSeries, top: Item) -> some View {
+        let cards = enlarged ? [top] : [top] + series.upcoming(CardDeck.visible - 1)
+        return ZStack {
+            ForEach(Array(cards.enumerated()).reversed(), id: \.element.id) { depth, item in
+                let pose = CardDeck.pose(depth: depth, order: series.position + depth)
+                let onTop = depth == 0
+                TriageCard(item: item, client: client, reachable: reachable, onTop: onTop,
+                           enlarged: $enlarged, lean: onTop ? CardDeck.lean(drag) : 0)
+                    .scaleEffect(pose.scale)
+                    .rotationEffect(.degrees(pose.degrees
+                        + (onTop ? CardDeck.tilt(drag, reduceMotion: reduceMotion) : 0)))
+                    .offset(x: onTop ? drag.width : 0, y: pose.y + (onTop ? drag.height * 0.2 : 0))
+                    .zIndex(Double(-depth))
+                    .allowsHitTesting(onTop)
+                    .accessibilityHidden(!onTop)
+                    .transition(onTop && returning != nil
+                                ? .asymmetric(insertion: .offset(returning ?? .zero), removal: .opacity)
+                                : .opacity)
+                    .modifier(TopCardActions(active: onTop, keep: { send(.keep) },
+                                             aside: { send(.aside) }))
+            }
+        }
+        .gesture(swipe, including: enlarged ? .subviews : .all)
+        .id(reduceMotion ? top.id : "paquet")
+        .transition(.opacity)
     }
 
     private func topBar(_ series: TriageSeries) -> some View {
@@ -161,16 +220,16 @@ struct TriageView: View {
     /// before the pile's own button — and a red trash can said otherwise.
     ///
     /// Side by side while the words fit; at the largest sizes, stacked, « Garder » on top
-    /// where the thumb rests.
+    /// where the thumb rests. A button throws the card the way the thumb would.
     private func bottomBar(_ series: TriageSeries) -> some View {
-        let aside = Button { decide(.discard) } label: {
+        let aside = Button { send(.aside) } label: {
             Text("Mettre de côté")
                 // Beside the undo at AX3 the words had 260 pt and came out « Mettre de c… ».
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, minHeight: 50)
-                .background(.white.opacity(0.14), in: Capsule())
+                .background(.white.opacity(CardDeck.capsule), in: Capsule())
         }
-        let keep = Button { decide(.keep) } label: {
+        let keep = Button { send(.keep) } label: {
             Text("Garder")
                 .foregroundStyle(Color("OnAccent"))
                 .frame(maxWidth: .infinity, minHeight: 50)
@@ -180,7 +239,7 @@ struct TriageView: View {
             Image(systemName: "arrow.uturn.backward")
                 .font(.title3.weight(.semibold))
                 .frame(width: 50, height: 50)
-                .background(.white.opacity(0.14), in: Circle())
+                .background(.white.opacity(CardDeck.capsule), in: Circle())
         }
         .accessibilityLabel("Annuler la dernière décision")
         .disabled(series.decisions.isEmpty)
@@ -203,7 +262,7 @@ struct TriageView: View {
         .lineLimit(1)
         .foregroundStyle(.white)
         .buttonStyle(.plain)
-        .disabled(busy)
+        .disabled(locked)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
@@ -211,21 +270,50 @@ struct TriageView: View {
     private var swipe: some Gesture {
         DragGesture(minimumDistance: 20)
             .onChanged { value in
-                guard !busy else { return }
+                guard !locked else { return }
+                if !gripping {
+                    gripping = true
+                    grips += 1
+                }
                 drag = value.translation
+                let now = CardDeck.armed(value.translation, was: armed)
+                if CardDeck.feel(from: armed, to: now) == .edge { edges += 1 }
+                armed = now
             }
             .onEnded { value in
-                guard !busy else { return }
-                let x = value.translation.width
-                guard abs(x) > Self.threshold else {
-                    withAnimation(.snappy) { drag = .zero }
-                    return
+                defer {
+                    gripping = false
+                    armed = nil
                 }
-                withAnimation(.easeIn(duration: 0.18)) {
-                    drag = CGSize(width: x > 0 ? 700 : -700, height: value.translation.height)
+                guard !locked else { return }
+                switch CardDeck.release(translation: value.translation,
+                                        predicted: value.predictedEndTranslation, armed: armed) {
+                case .settle:
+                    withAnimation(reduceMotion ? nil : .snappy) { drag = .zero }
+                case .send(let side):
+                    send(side, from: value.translation)
                 }
-                decide(x > 0 ? .keep : .discard)
             }
+    }
+
+    /// Off the table, then written: the card is already gone when the next one rises, so
+    /// the decision reads as the throw itself.
+    private func send(_ side: CardDeck.Side, from translation: CGSize = .zero) {
+        guard !locked, series?.current != nil else { return }
+        let choice: TriageSeries.Choice = side == .keep ? .keep : .discard
+        switch CardDeck.departure(side, from: translation, width: deckWidth,
+                                  reduceMotion: reduceMotion) {
+        case .fade:
+            decide(choice)
+        case .fly(let away):
+            flying = true
+            withAnimation(.easeIn(duration: 0.2)) {
+                drag = away
+            } completion: {
+                flying = false
+                decide(choice)
+            }
+        }
     }
 
     // MARK: Recap
@@ -288,6 +376,13 @@ struct TriageView: View {
         pileTotals = (try? await IndexStore.shared.discardTotals()) ?? (0, 0)
     }
 
+    /// From the thumbnail the deck already shows, never the original.
+    private func readLight() async {
+        guard let current = series?.current, lights[current.id] == nil,
+              let light = await PhotoLight.read(current, client: client) else { return }
+        lights[current.id] = light
+    }
+
     private func prefetch() {
         guard let upcoming = series?.upcoming(Self.lookahead), !upcoming.isEmpty else { return }
         let client = client
@@ -301,36 +396,43 @@ struct TriageView: View {
             do {
                 let added = try await TriageSeries.write(choice, item, store: .shared)
                 if series?.current == item {
-                    var quiet = Transaction()
-                    quiet.disablesAnimations = true
-                    withTransaction(quiet) {
+                    withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : .snappy(duration: 0.3)) {
                         series?.decide(choice, added: added)
                         drag = .zero
                         enlarged = false
                     }
-                    decisionsMade += 1
+                    drops += 1
                     if choice == .discard { touchedPile = true }
                     prefetch()
                 }
             } catch {
                 trace("triage write FAILED \(error)")
                 failure = "La décision n'a pas pu être enregistrée."
-                withAnimation(.snappy) { drag = .zero }
+                withAnimation(reduceMotion ? nil : .snappy) { drag = .zero }
             }
             busy = false
         }
     }
 
     private func undo() {
-        guard !busy, let last = series?.decisions.last else { return }
+        guard !locked, let last = series?.decisions.last else { return }
         busy = true
         Task {
             do {
                 try await TriageSeries.unwrite(last, store: .shared)
-                series?.undo()
+                let side: CardDeck.Side = last.choice == .keep ? .keep : .aside
+                if case .fly(let from) = CardDeck.arrival(side, width: deckWidth,
+                                                          reduceMotion: reduceMotion) {
+                    returning = from
+                }
+                withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : .snappy(duration: 0.35)) {
+                    series?.undo()
+                    showingRecap = false
+                    drag = .zero
+                } completion: {
+                    returning = nil
+                }
                 if last.choice == .discard { touchedPile = true }
-                showingRecap = false
-                drag = .zero
                 await readPile()
             } catch {
                 trace("triage undo FAILED \(error)")
@@ -357,6 +459,24 @@ struct TriageView: View {
                 failure = "La photo n'a pas pu être repêchée."
             }
             busy = false
+        }
+    }
+}
+
+/// The two answers as actions on the top card, for VoiceOver and Switch Control: nothing in
+/// the deck exists only under the thumb. Only the top card carries them.
+private struct TopCardActions: ViewModifier {
+    let active: Bool
+    let keep: () -> Void
+    let aside: () -> Void
+
+    func body(content: Content) -> some View {
+        if active {
+            content
+                .accessibilityAction(named: "Mettre de côté") { aside() }
+                .accessibilityAction(named: "Garder") { keep() }
+        } else {
+            content
         }
     }
 }
@@ -482,26 +602,26 @@ struct TriageRecap: View {
     }
 }
 
-/// The photo on screen: the grid thumbnail at once, the original once the box sends it — at
-/// home only, since away from home only the thumbnail exists. Touched, it fills the screen
-/// and zooms like the viewer.
-private struct TriagePhoto: View {
+/// One print of the deck: the photo in a white margin, with a shadow on the table. The grid
+/// thumbnail at once; on top, the original once the box sends it — at home only, since away
+/// from home only the thumbnail exists. The top card, touched, fills the screen and zooms
+/// like the viewer.
+private struct TriageCard: View {
     let item: Item
     let client: FreeboxClient
     let reachable: Bool
+    let onTop: Bool
     @Binding var enlarged: Bool
-    let drag: CGSize
-    let threshold: CGFloat
+    /// -1 to 1: how far the thumb has taken the card towards a side.
+    let lean: Double
 
     @State private var image: UIImage?
     @State private var zoomed = false
 
-    private var leaning: CGFloat { max(-1, min(1, drag.width / threshold)) }
-
     var body: some View {
         ZStack {
             if let image {
-                if enlarged {
+                if enlarged && onTop {
                     ZoomableImage(image: image, zoomed: $zoomed)
                         .ignoresSafeArea(edges: .horizontal)
                         .overlay(alignment: .topTrailing) {
@@ -519,30 +639,34 @@ private struct TriagePhoto: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                         .overlay { verdict }
-                        .padding(.horizontal, 12)
-                        .offset(x: drag.width, y: drag.height * 0.2)
-                        .rotationEffect(.degrees(Double(drag.width) / 25))
-                        .onTapGesture { enlarged = true }
+                        .modifier(Print())
+                        .padding(.horizontal, 28)
+                        .onTapGesture { if onTop { enlarged = true } }
                 }
-            } else {
+            } else if onTop {
                 ProgressView().tint(.white)
+            } else {
+                Color(white: 0.16)
+                    .aspectRatio(3 / 4, contentMode: .fit)
+                    .modifier(Print())
+                    .padding(.horizontal, 28)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.name + (item.captureDate.map { ", " + HumanDate.story($0) } ?? ""))
         .accessibilityAddTraits(.isImage)
         .accessibilityHint("Glisse à gauche pour la mettre de côté, à droite pour la garder")
-        .task(id: item.path) {
+        .task(id: "\(item.path)|\(onTop)") {
             let preview = Task { @MainActor in
-                guard let thumb = await ThumbnailPipeline.shared.thumbnail(for: item,
-                                                                           client: client),
+                guard image == nil,
+                      let thumb = await ThumbnailPipeline.shared.thumbnail(for: item, client: client),
                       image == nil else { return }
                 image = thumb
             }
             defer { preview.cancel() }
-            guard reachable, let file = try? await client.download(item.path) else { return }
+            guard onTop, reachable, let file = try? await client.download(item.path) else { return }
             defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
             if let full = ImageDecoding.downsample(fileAt: file, maxPixel: 2400),
                !Task.isCancelled {
@@ -554,10 +678,10 @@ private struct TriagePhoto: View {
     /// The word the gesture is about to say, growing with the drag.
     @ViewBuilder
     private var verdict: some View {
-        if leaning < 0 {
-            stamp("De côté", ink: .black, ground: .white).opacity(Double(-leaning))
-        } else if leaning > 0 {
-            stamp("Gardée", ink: Color("OnAccent"), ground: .accentColor).opacity(Double(leaning))
+        if lean < 0 {
+            stamp("De côté", ink: .black, ground: .white).opacity(-lean)
+        } else if lean > 0 {
+            stamp("Gardée", ink: Color("OnAccent"), ground: .accentColor).opacity(lean)
         }
     }
 
@@ -572,6 +696,17 @@ private struct TriagePhoto: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .background(ground, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// A photographic print: a white margin and a shadow, so the deck reads as paper on a table
+/// rather than pictures floating in the dark.
+private struct Print: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(7)
+            .background(.white, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
     }
 }
 
