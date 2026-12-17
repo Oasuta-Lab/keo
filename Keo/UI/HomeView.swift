@@ -128,6 +128,10 @@ struct HomeView: View {
     /// not a local undoable thing.
     @State private var signingOut = false
     @State private var disk: (total: Int64, free: Int64, seen: Date)?
+    /// « Ton année » for the year ending, read only in December, when Home invites to it.
+    @State private var season: YearStory.Story?
+    @State private var yearRequest: YearRequest?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Position of the selected year, for the auto-turn. Falls back to the first
     /// page, which is also what the carousel shows while the selection matches no year.
@@ -190,11 +194,13 @@ struct HomeView: View {
                         }
                     } else {
                         if summary != nil, morningsKnown, mornings == nil { invitation }
+                        if let season { seasonCard(season) }
                         pinned
                         tidy
                         latest
                         places
                         arrived
+                        if season == nil { yourYears }
                     }
                     library
                     if let colophon = summary.flatMap({ FrontPage.colophon($0.years) }) {
@@ -272,6 +278,10 @@ struct HomeView: View {
             }
         }
         // A cover, like the sort and the duel: the map is the root of its own stack.
+        // A cover, the root of its own stack, like the map.
+        .fullScreenCover(item: $yearRequest) { request in
+            YearView(client: client, opening: request.year)
+        }
         .fullScreenCover(item: $mapping, onDismiss: { Task { await countPlaced() } }) { _ in
             PlacesMapView(client: client)
         }
@@ -1214,6 +1224,86 @@ struct HomeView: View {
         }
     }
 
+    // MARK: Your year
+
+    /// In December, near the top: the year ending, told. Its cover and its figures come from
+    /// the same story the page composes, without the places, which wait for the page.
+    private func seasonCard(_ story: YearStory.Story) -> some View {
+        Button { yearRequest = YearRequest(year: story.year) } label: {
+            let cover = story.cover.map { cover in
+                Thumb(item: cover, client: client, selected: nil, lookahead: [])
+                    .frame(width: 76, height: 76)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tight, style: .continuous))
+                    .accessibilityHidden(true)
+            }
+            let words = VStack(alignment: .leading, spacing: 2) {
+                Text("DÉCEMBRE")
+                    .font(.caption2.weight(.semibold))
+                    .tracking(1)
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+                Text("Ton année \(String(story.year))")
+                    .font(.title3.bold())
+                    .fontDesign(.rounded)
+                    .foregroundStyle(.primary)
+                Text(story.headline)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // At the accessibility sizes the photo goes above the words: beside them, the
+            // column left « DÉ-CEMBRE » cut in two and three words a line.
+            Group {
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 10) { cover; words }
+                } else {
+                    HStack(spacing: 14) {
+                        cover
+                        words
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
+            .padding(12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .lightCard(palette, radius: Theme.Radius.panel)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The rest of the year, at the end of the page: the last year finished, and the others
+    /// from the page itself.
+    @ViewBuilder
+    private var yourYears: some View {
+        if let summary, let year = YearStory.defaultYear(summary.years) {
+            VStack(alignment: .leading, spacing: 10) {
+                sectionHead("Tes années", chapo: "Une année racontée, composée depuis tes photos.")
+                Button { yearRequest = YearRequest(year: year) } label: {
+                    LibraryRow(icon: "book.pages", title: "Ton année \(String(year))", detail: nil)
+                }
+                .buttonStyle(.plain)
+                .lightCard(palette, radius: Theme.Radius.panel)
+            }
+        }
+    }
+
+    private func loadSeason() async {
+        let today = Date()
+        let current = Calendar.current.component(.year, from: today)
+        guard YearStory.isSeason(today), let summary,
+              YearStory.years(summary.years).contains(current),
+              let read = try? await IndexStore.shared.yearMedia(current) else {
+            season = nil
+            return
+        }
+        season = YearStory.compose(read.items, year: current, favourites: read.favourites,
+                                   years: summary.years, complete: !summary.isPartial, today: today)
+    }
+
     // MARK: Library
 
     /// Every row is plain. A link and a menu tint their label, and `.primary` inside them
@@ -1371,6 +1461,7 @@ struct HomeView: View {
         unseenArrivals = (try? await IndexStore.shared.unseenArrivals()) ?? 0
         if let totals = try? await IndexStore.shared.discardTotals() { pile = totals }
         await countPlaced()
+        await loadSeason()
         disk = try? await IndexStore.shared.capacity()
         // Off the main actor: grouping the whole library is a pure pass over every photo.
         let threshold = SimilarTuning.threshold
