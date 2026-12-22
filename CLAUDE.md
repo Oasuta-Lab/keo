@@ -112,7 +112,7 @@ SQLite when it is storage. No framework, no fixtures.
 
 ## 4. Device
 
-The project has had **two targets** since the widget. Build with
+The project has **two targets**, the app and the widget extension. Build with
 `-allowProvisioningUpdates`: the app group must be registered against the App ID, and without
 that flag signing fails for the app *and* for the extension.
 The Apple team is not in the project: it is read from `Local.xcconfig`, ignored by git, which
@@ -172,24 +172,20 @@ in its database rather than ask it.
   today, that is all. Changing it invalidates the authorisation: token refused,
   `Store.reconnectIfPossible` throws it away, and ✓ has to be pressed again on the front of
   the Freebox. Do not touch it without saying so.
-- **`navigationDestination` in a view that pushes itself.** `BrowserView` is recursive: each
-  instance redeclared the destination for the same types, so a three-level stack had three
-  competing ones. SwiftUI promises nothing in that case and rebuilds the destination: the
-  view's state is destroyed, the grid reloads every few seconds and the playback position is
-  lost. Destinations are declared **once, at the root of the stack** (`PushTargets`); pushed
-  views inherit them. **The `navigationDestination(item:)` variant counts too**: the trap was
-  closed for `for:` and left open for `item:`, and it came back intact, with the breadcrumb
-  looping. **It came back a third time**: `HomeView` declared an `item:` *on top of* the
-  `PushTargets` of the same root, and `StatsView`, which is pushed onto that stack, declared a
-  third. So the rule has no exception: **no view declares a destination except the root of
-  its own stack**. To push or pop, a view reads `\.stackPath`, the path the stack publishes
+- **No view declares a `navigationDestination` except the root of its own stack**, once,
+  through `PushTargets`; pushed views inherit it. `for:` and `item:` alike, and nothing on top
+  of `PushTargets` at the root either: this trap was hit three times. `BrowserView` pushes itself,
+  so a destination declared in a pushed view competes with itself at every level. SwiftUI
+  promises nothing in that case and rebuilds the destination: the view's state is destroyed,
+  the grid reloads every few seconds, the playback position is lost, the breadcrumb loops.
+  To push or pop, a view reads `\.stackPath`, the path the stack publishes
   in the environment. A view that can be *either* pushed *or* presented as a sheet
   (`StatsView`) opens its own stack with its own path and republishes `\.stackPath` on it;
   otherwise it inherits the path of the stack that presented it and pushes behind the sheet.
 - **The modification date is not a capture date.** On a NAS it is the copy date. Never let it
   feed sorting, sections or the timeline: it pushes to the top photos nobody took that day.
-  It is stated under the photo and in the viewer's info panel, under its own name, and
-  nowhere else.
+  It is stated at the top of the viewer (`Cartel`) and in its info panel, under its own name,
+  and nowhere else.
 - **SQLite schema migration**: a `NOT NULL DEFAULT 0` column on `kind` turned every
   already-indexed photo into a folder. Check what the default value means in the enumeration,
   not only in the SQL.
